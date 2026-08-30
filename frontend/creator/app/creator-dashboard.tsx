@@ -1,0 +1,287 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  creatorApi, logout, type AuthUser, type CharacterDocument, type EvidenceDocument,
+  type EventDocument, type FactDocument, type StoryDocument, type StoryListItem,
+} from './creator-api';
+import { VisualTimeline } from './visual-timeline';
+import { GameStateEditor } from './game-state-editor';
+import { EventKnowledgeEditor } from './event-knowledge-editor';
+
+type Tab = 'story' | 'characters' | 'facts' | 'evidence' | 'timeline' | 'events' | 'state';
+const tabs: Array<{ id: Tab; label: string; icon: string }> = [
+  { id: 'story', label: 'Story', icon: '⌂' }, { id: 'characters', label: 'Characters', icon: '◎' },
+  { id: 'facts', label: 'Public facts', icon: '◆' }, { id: 'evidence', label: 'Evidence', icon: '▣' },
+  { id: 'timeline', label: 'Timeline', icon: '↦' }, { id: 'events', label: 'Events', icon: '◷' },
+  { id: 'state', label: 'Game state', icon: '⌘' },
+];
+const value = (text: string | null | undefined) => text ?? '';
+const keys = (text: string) => text.split(',').map((item) => item.trim()).filter(Boolean);
+const EVENT_MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
+const EVENT_YEARS = Array.from({ length: new Date().getFullYear() - 1899 }, (_, index) => new Date().getFullYear() - index);
+const padDatePart = (part: number) => String(part).padStart(2, '0');
+
+export function CreatorDashboard({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
+  const [stories, setStories] = useState<StoryListItem[]>([]);
+  const [document, setDocument] = useState<StoryDocument | null>(null);
+  const [selectedId, setSelectedId] = useState('');
+  const [tab, setTab] = useState<Tab>('story');
+  const [busy, setBusy] = useState(false);
+  const [railHidden, setRailHidden] = useState(false);
+  const [status, setStatus] = useState('Connecting to the Java authoring service…');
+  const [showNew, setShowNew] = useState(false);
+  const [newStory, setNewStory] = useState({ title: '' });
+
+  const refreshList = useCallback(async (preferred?: string) => {
+    const list = await creatorApi.list();
+    setStories(list);
+    const next = preferred || selectedId || list[0]?.id || '';
+    setSelectedId(next);
+    if (next) setDocument(await creatorApi.get(next));
+    setStatus(list.length ? 'All changes are stored in PostgreSQL.' : 'Create the first editable story draft.');
+  }, [selectedId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    creatorApi.list().then(async (list) => {
+      const first = list[0]?.id || '';
+      const loaded = first ? await creatorApi.get(first) : null;
+      if (cancelled) return;
+      setStories(list); setSelectedId(first); setDocument(loaded);
+      setStatus(list.length ? 'All changes are stored in PostgreSQL.' : 'Create the first editable story draft.');
+    }).catch((error: Error) => { if (!cancelled) setStatus(error.message); });
+    return () => { cancelled = true; };
+  }, []);
+
+  async function chooseStory(id: string) {
+    setSelectedId(id); setBusy(true); setStatus('Loading story version…');
+    try { setDocument(await creatorApi.get(id)); setStatus('Story loaded from PostgreSQL.'); }
+    catch (error) { setStatus(error instanceof Error ? error.message : 'Could not load story.'); }
+    finally { setBusy(false); }
+  }
+
+  function update(patch: Partial<StoryDocument>) { setDocument((current) => current ? { ...current, ...patch } : current); }
+  function updateVersion(patch: Partial<StoryDocument['version']>) {
+    setDocument((current) => current ? { ...current, version: { ...current.version, ...patch } } : current);
+  }
+  function updateItem<K extends 'characters' | 'facts' | 'evidence' | 'timeline' | 'events' | 'rules'>(
+    collection: K, index: number, patch: Partial<StoryDocument[K][number]>,
+  ) {
+    setDocument((current) => current ? {
+      ...current,
+      [collection]: current[collection].map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item),
+    } : current);
+  }
+  function removeItem(collection: 'characters' | 'facts' | 'evidence' | 'timeline' | 'events' | 'rules', index: number) {
+    setDocument((current) => current ? {
+      ...current, [collection]: current[collection].filter((_, itemIndex) => itemIndex !== index),
+    } : current);
+  }
+
+  async function save() {
+    if (!document) return; setBusy(true); setStatus('Validating and saving the draft…');
+    try { const saved = await creatorApi.save(document); setDocument(saved); await refreshList(saved.id); setStatus('Draft saved to PostgreSQL.'); }
+    catch (error) { setStatus(error instanceof Error ? error.message : 'Could not save the draft.'); }
+    finally { setBusy(false); }
+  }
+  async function makeDraft() {
+    if (!document) return; setBusy(true);
+    try { const draft = await creatorApi.draft(document.id); setDocument(draft); await refreshList(draft.id); setStatus(`Draft v${draft.version.versionNumber} is ready.`); }
+    catch (error) { setStatus(error instanceof Error ? error.message : 'Could not create a draft.'); }
+    finally { setBusy(false); }
+  }
+  async function publish() {
+    if (!document) return; setBusy(true); setStatus('Validating the story package…');
+    try { const published = await creatorApi.publish(document.id); setDocument(published); await refreshList(published.id); setStatus(`Version ${published.version.versionNumber} is published.`); }
+    catch (error) { setStatus(error instanceof Error ? error.message : 'Could not publish this version.'); }
+    finally { setBusy(false); }
+  }
+  async function createStory(event: React.FormEvent) {
+    event.preventDefault(); setBusy(true);
+    try {
+      const created = await creatorApi.create(newStory); setShowNew(false);
+      setNewStory({ title: '' });
+      await refreshList(created.id); setStatus('New draft created. Add its story and game content.');
+    } catch (error) { setStatus(error instanceof Error ? error.message : 'Could not create the story.'); }
+    finally { setBusy(false); }
+  }
+
+  const counts = useMemo(() => document ? {
+    characters: document.characters.length, facts: document.facts.length, evidence: document.evidence.length,
+    timeline: document.timeline.length, events: document.events.length,
+    state: document.states.length, rules: document.rules.length,
+  } : null, [document]);
+  const draft = document?.version.status === 'DRAFT';
+
+  return <main className={`creator-shell ${railHidden ? 'rail-hidden' : ''}`}>
+    <aside className="project-rail" id="creator-story-rail">
+      <div className="brand"><span className="brand-mark">G</span><div><strong>Greywick</strong><small>Story workshop</small></div></div>
+      <button className="new-story" onClick={() => setShowNew((shown) => !shown)}>＋ New story</button>
+      {showNew && <form className="new-form" onSubmit={createStory}>
+        <input aria-label="New story name" placeholder="Story name" required value={newStory.title} onChange={(event) => setNewStory({ title: event.target.value })} />
+        <button disabled={busy}>Create draft</button>
+      </form>}
+      <p className="rail-label">Stories</p>
+      <nav className="story-list" aria-label="Stories">{stories.map((story) => <button key={story.id} className={story.id === selectedId ? 'active' : ''} onClick={() => chooseStory(story.id)}>
+        <span>{story.sample ? 'S' : 'D'}</span><div><strong>{story.title}</strong><small>{story.sample ? 'sample story' : 'creator story'} · {story.versionStatus.toLowerCase()} · v{story.versionNumber}</small></div>
+      </button>)}</nav>
+      <div className="rail-foot"><span className="connection-dot" /> Java API + PostgreSQL</div>
+    </aside>
+
+    <section className="workspace">
+      <header className="topbar"><div className="topbar-leading"><button type="button" className="rail-toggle-button" onClick={() => setRailHidden((hidden) => !hidden)} aria-expanded={!railHidden} aria-controls="creator-story-rail">{railHidden ? '→ Show stories' : '← Hide stories'}</button><div><p>Creator dashboard</p><h1>{document?.title || 'Detective story platform'}</h1></div></div><div className="top-actions">
+        {document && <span className={`status-chip ${draft ? 'draft' : 'published'}`}>{document.version.status} · V{document.version.versionNumber}</span>}
+        {document && document.owned && !draft && <button className="secondary" disabled={busy} onClick={makeDraft}>Create editable draft</button>}
+        {document && document.owned && draft && <button className="secondary" disabled={busy} onClick={save}>Save draft</button>}
+        {document && document.owned && draft && <button className="primary" disabled={busy} onClick={publish}>Publish version</button>}
+        <button className="account-button" title={user.email} onClick={async () => { await logout(); onLogout(); }}>{user.displayName}<span>Sign out</span></button>
+      </div></header>
+
+      {document ? <>
+        <nav className="editor-tabs" aria-label="Story editors">{tabs.map((item) => {
+          const count = item.id === 'story' ? null : counts?.[item.id];
+          return <button key={item.id} className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id)}><span>{item.icon}</span>{item.label}{count !== null && count !== undefined && <b>{count}</b>}</button>;
+        })}</nav>
+        <div className="content-grid"><section className="editor-panel">
+          {!document.owned && <div className="read-only-banner">This sample belongs to the system testing user and is available as a read-only reference.</div>}
+          {document.owned && !draft && <div className="read-only-banner">This is a published snapshot. Create a draft version before editing.</div>}
+          <fieldset disabled={!document.owned || !draft || busy}>
+            {tab === 'story' && <StoryEditor document={document} update={update} updateVersion={updateVersion} />}
+            {tab === 'characters' && <CharactersEditor items={document.characters} update={(i, p) => updateItem('characters', i, p)} remove={(i) => removeItem('characters', i)} add={() => update({ characters: [...document.characters, freshCharacter(document.characters.length)] })} />}
+            {tab === 'facts' && <FactsEditor items={document.facts} characters={document.characters} update={(i, p) => updateItem('facts', i, p)} remove={(i) => removeItem('facts', i)} add={() => update({ facts: [...document.facts, freshFact()] })} />}
+            {tab === 'evidence' && <EvidenceEditor items={document.evidence} characters={document.characters} update={(i, p) => updateItem('evidence', i, p)} remove={(i) => removeItem('evidence', i)} add={() => update({ evidence: [...document.evidence, freshEvidence(document.evidence.length)] })} />}
+            {tab === 'timeline' && <VisualTimeline key={`${document.id}-${document.version.id}`} items={document.timeline} characters={document.characters} timelineStartDate={document.version.timelineStartDate} onStartDate={(timelineStartDate) => updateVersion({ timelineStartDate })} update={(i, p) => updateItem('timeline', i, p)} remove={(i) => removeItem('timeline', i)} add={(item) => update({ timeline: [...document.timeline, item] })} />}
+            {tab === 'events' && <EventsEditor items={document.events} characters={document.characters} update={(i, p) => updateItem('events', i, p)} remove={(i) => removeItem('events', i)} add={() => update({ events: [...document.events, freshEvent(document.events.length)] })} />}
+            {tab === 'state' && <GameStateEditor key={`${document.id}-${document.version.id}`} states={document.states} timeline={document.timeline} events={document.events} evidence={document.evidence} onChange={(states) => update({ states })} />}
+          </fieldset>
+        </section></div>
+      </> : <div className="empty-state"><div>⌁</div><h2>No story selected</h2><p>Create a draft to begin building a playable case.</p></div>}
+      <footer className="statusbar" role="status"><span className={busy ? 'spinner' : 'connection-dot'} />{status}</footer>
+    </section>
+  </main>;
+}
+
+function StoryEditor({ document, update, updateVersion }: { document: StoryDocument; update: (p: Partial<StoryDocument>) => void; updateVersion: (p: Partial<StoryDocument['version']>) => void }) {
+  return <EditorFrame eyebrow="Case file" title="Story foundation" description="Public metadata and opening context for this story version.">
+    <div className="form-grid"><Field label="Story name"><input value={document.title} onChange={(e) => update({ title: e.target.value })} /></Field><Field label="Dateline"><input value={value(document.version.dateline)} onChange={(e) => updateVersion({ dateline: e.target.value })} /></Field><Field label="Location label"><input value={value(document.version.locationLabel)} onChange={(e) => updateVersion({ locationLabel: e.target.value })} /></Field></div>
+    <Field label="Description"><textarea rows={3} value={value(document.description)} onChange={(e) => update({ description: e.target.value })} /></Field>
+    <Field label="Introduction (Markdown)"><textarea rows={7} value={value(document.version.introMarkdown)} onChange={(e) => updateVersion({ introMarkdown: e.target.value })} /></Field>
+    <div className="form-grid"><Field label="Victim"><input value={value(document.version.victimName)} onChange={(e) => updateVersion({ victimName: e.target.value })} /></Field><Field label="Incident location"><input value={value(document.version.incidentLocation)} onChange={(e) => updateVersion({ incidentLocation: e.target.value })} /></Field><Field label="Incident window"><input value={value(document.version.incidentWindow)} onChange={(e) => updateVersion({ incidentWindow: e.target.value })} /></Field></div>
+  </EditorFrame>;
+}
+
+function CharactersEditor({ items, update, remove, add }: { items: CharacterDocument[]; update: (i: number, p: Partial<CharacterDocument>) => void; remove: (i: number) => void; add: () => void }) {
+  const hasVictim = items.some((item) => item.type === 'VICTIM');
+  return <EditorFrame eyebrow="Cast" title="Character editor" description="Author each persona here. Connect facts and evidence from their own editors.">
+    <CardList addLabel="Add character" add={add}>{items.map((item, index) => <EditorCard key={`${item.id}-${index}`} title={item.name || 'Untitled character'} subtitle={item.key} remove={() => remove(index)}>
+      <div className="form-grid">
+        <Field label="Stable key"><input value={item.key} onChange={(event) => update(index, { key: event.target.value })} /></Field>
+        <Field label="Name"><input value={item.name} onChange={(event) => update(index, { name: event.target.value })} /></Field>
+        <Field label="Initials"><input value={item.initials} onChange={(event) => update(index, { initials: event.target.value })} /></Field>
+        <Field label="Type"><select value={item.type} onChange={(event) => update(index, { type: event.target.value, relationshipLabel: event.target.value === 'OTHER' ? value(item.relationshipLabel) : '' })}><option value="WITNESS">Witness</option><option value="SUSPECT">Suspect</option><option value="VICTIM" disabled={hasVictim && item.type !== 'VICTIM'}>Victim</option><option value="OTHER">Other</option></select></Field>
+      </div>
+      {item.type === 'OTHER' && <Field label="Specific relationship"><input required value={value(item.relationshipLabel)} onChange={(event) => update(index, { relationshipLabel: event.target.value })} placeholder="Victim's neighbor, coworker, family friend…" /></Field>}
+      <Field label="Public description"><textarea rows={2} value={item.publicDescription} onChange={(event) => update(index, { publicDescription: event.target.value })} /></Field>
+      <div className="form-grid"><Field label="Personality"><textarea rows={4} value={item.personality} onChange={(event) => update(index, { personality: event.target.value })} /></Field><Field label="Hidden background"><textarea rows={4} value={item.hiddenBackground} onChange={(event) => update(index, { hiddenBackground: event.target.value })} /></Field></div>
+      <Field label="Private prompt (Markdown)"><textarea rows={6} value={item.promptMarkdown} onChange={(event) => update(index, { promptMarkdown: event.target.value })} /></Field>
+    </EditorCard>)}</CardList>
+  </EditorFrame>;
+}
+
+function FactsEditor({ items, characters, update, remove, add }: { items: FactDocument[]; characters: CharacterDocument[]; update: (i: number, p: Partial<FactDocument>) => void; remove: (i: number) => void; add: () => void }) {
+  return <EditorFrame eyebrow="Starting knowledge" title="Public fact editor" description="Public facts are searchable by the case assistant from the beginning. Use Events for occurrences that may be hidden or discovered later."><CardList addLabel="Add public fact" add={add}>{items.map((item, index) => <EditorCard key={`${item.id || item.key}-${index}`} title={item.title || 'Untitled fact'} subtitle={`PUBLIC FACT ${String(index + 1).padStart(2, '0')}`} remove={() => remove(index)}><Field label="Title"><input value={item.title} onChange={(e) => update(index, { title: e.target.value })} placeholder="Alex's license plate" /></Field><Field label="Description · optional"><textarea rows={3} value={value(item.description)} onChange={(e) => update(index, { description: e.target.value })} placeholder="Add any public details the player should know." /></Field><div className="participant-field fact-characters"><span>Related characters</span><p>Select everyone directly connected to this public fact.</p><div>{characters.map((character) => <label key={character.key} className={item.relatedCharacterKeys.includes(character.key) ? 'selected' : ''}><input type="checkbox" checked={item.relatedCharacterKeys.includes(character.key)} onChange={() => update(index, { relatedCharacterKeys: item.relatedCharacterKeys.includes(character.key) ? item.relatedCharacterKeys.filter((key) => key !== character.key) : [...item.relatedCharacterKeys, character.key] })} /><b>{character.initials || character.name.slice(0, 2).toUpperCase()}</b><span>{character.name || character.key}</span></label>)}</div></div></EditorCard>)}</CardList></EditorFrame>;
+}
+
+function EvidenceEditor({ items, characters, update, remove, add }: { items: EvidenceDocument[]; characters: CharacterDocument[]; update: (i: number, p: Partial<EvidenceDocument>) => void; remove: (i: number) => void; add: () => void }) {
+  // eslint-disable-next-line react/no-unescaped-entities
+  return <EditorFrame eyebrow="Archive" title="Evidence editor" description="Link evidence to every character whose persona should receive its context."><CardList addLabel="Add evidence" add={add}>{items.map((item, index) => <EditorCard key={`${item.id}-${index}`} title={item.title || 'Untitled evidence'} subtitle={item.key} remove={() => remove(index)}><div className="form-grid"><Field label="Stable key"><input value={item.key} onChange={(event) => update(index, { key: event.target.value })} /></Field><Field label="Title"><input value={item.title} onChange={(event) => update(index, { title: event.target.value })} /></Field><Field label="Type"><input value={item.type} onChange={(event) => update(index, { type: event.target.value })} /></Field><Field label="Related fact keys"><input value={item.relatedFactKeys.join(', ')} onChange={(event) => update(index, { relatedFactKeys: keys(event.target.value) })} /></Field></div><Field label="Description"><textarea rows={2} value={item.description} onChange={(event) => update(index, { description: event.target.value })} /></Field><Field label="Evidence content (Markdown)"><textarea rows={7} value={item.contentMarkdown} onChange={(event) => update(index, { contentMarkdown: event.target.value })} /></Field><div className="participant-field fact-characters"><span>Related characters</span><p>Selected evidence is automatically connected to each character's persona.</p><div>{characters.map((character) => <label key={character.key} className={item.relatedCharacterKeys.includes(character.key) ? 'selected' : ''}><input type="checkbox" checked={item.relatedCharacterKeys.includes(character.key)} onChange={() => update(index, { relatedCharacterKeys: item.relatedCharacterKeys.includes(character.key) ? item.relatedCharacterKeys.filter((key) => key !== character.key) : [...item.relatedCharacterKeys, character.key] })} /><b>{character.initials || character.name.slice(0, 2).toUpperCase()}</b><span>{character.name || character.key}</span></label>)}</div></div><div className="form-grid"><Field label="File URL"><input value={item.fileUrl} onChange={(event) => update(index, { fileUrl: event.target.value })} /></Field><Check label="Visible when game starts" checked={item.initialVisible} onChange={(initialVisible) => update(index, { initialVisible })} /></div></EditorCard>)}</CardList></EditorFrame>;
+}
+
+function EventsEditor({ items, characters, update, remove, add }: { items: EventDocument[]; characters: CharacterDocument[]; update: (i: number, p: Partial<EventDocument>) => void; remove: (i: number) => void; add: () => void }) {
+  const grouped = useMemo(() => {
+    const sorted = items.map((item, index) => ({ item, index })).sort((left, right) =>
+      left.item.date.localeCompare(right.item.date)
+      || (left.item.time || '24:00').localeCompare(right.item.time || '24:00')
+      || left.item.sortOrder - right.item.sortOrder,
+    );
+    return sorted.reduce<Array<{ date: string; entries: typeof sorted }>>((groups, entry) => {
+      const date = entry.item.date || '';
+      const current = groups.at(-1);
+      if (!current || current.date !== date) groups.push({ date, entries: [entry] });
+      else current.entries.push(entry);
+      return groups;
+    }, []);
+  }, [items]);
+
+  return <EditorFrame eyebrow="Case history" title="Event editor" description="Record events whose exact timeline placement is unknown. Events are grouped by date, then ordered by their optional time.">
+    <div className="historical-event-list">
+      {grouped.map((group) => <section className="historical-event-group" key={group.date || 'date-needed'}>
+        <header><span>{group.date ? formatEventDate(group.date) : 'Date needed'}</span><b>{group.entries.length} {group.entries.length === 1 ? 'event' : 'events'}</b></header>
+        {group.entries.map(({ item, index }) => <EditorCard key={item.id || item.key} title={item.title || 'Untitled event'} subtitle={`${item.date || 'DATE NEEDED'}${item.time ? ` · ${item.time}` : ' · TIME UNKNOWN'}`} remove={() => remove(index)}>
+          <div className="form-grid historical-event-date-row">
+            <EventDateSelect value={item.date} onChange={(date) => update(index, { date })} />
+            <Field label="Time · optional"><input type="time" step="60" value={value(item.time)} onChange={(event) => update(index, { time: event.target.value || null })} /></Field>
+          </div>
+          <Field label="Title"><input required value={item.title} onChange={(event) => update(index, { title: event.target.value })} placeholder="What happened?" /></Field>
+          <Field label="Description · optional"><textarea rows={3} value={value(item.description)} onChange={(event) => update(index, { description: event.target.value })} placeholder="Add the known details of this event." /></Field>
+          <div className="participant-field fact-characters"><span>Involves / affects</span><p>Select everyone involved in or affected by this event. They do not automatically know it happened.</p><div>{characters.map((character) => {
+            const selected = item.characterKeys.includes(character.key);
+            return <label key={character.key} className={selected ? 'selected' : ''}><input type="checkbox" checked={selected} onChange={() => update(index, { characterKeys: selected ? item.characterKeys.filter((key) => key !== character.key) : [...item.characterKeys, character.key] })} /><b>{character.initials || character.name.slice(0, 2).toUpperCase()}</b><span>{character.name || character.key}</span></label>;
+          })}</div></div>
+          <EventKnowledgeEditor groupId={item.key} characters={characters} publiclyKnown={item.publiclyKnown} knowledge={item.knowledge} onPubliclyKnown={(publiclyKnown) => update(index, { publiclyKnown })} onKnowledge={(knowledge) => update(index, { knowledge })} />
+        </EditorCard>)}
+      </section>)}
+      {!items.length && <div className="historical-event-empty"><span>NO EARLIER EVENTS</span><p>Add an event when its date is known but an exact timeline placement is not.</p></div>}
+      <button type="button" className="add-card" onClick={add}>＋ Add event</button>
+    </div>
+  </EditorFrame>;
+}
+
+function EventDateSelect({ value: date, onChange }: { value: string; onChange: (date: string) => void }) {
+  const [parts, setParts] = useState(() => eventDateParts(date));
+
+  const availableDays = Array.from({
+    length: parts.month ? new Date(Number(parts.year) || 2000, Number(parts.month), 0).getDate() : 31,
+  }, (_, index) => index + 1);
+
+  function choose(part: 'month' | 'day' | 'year', selected: string) {
+    const next = { ...parts, [part]: selected };
+    if (next.month && next.day) {
+      const maximumDay = new Date(Number(next.year) || 2000, Number(next.month), 0).getDate();
+      if (Number(next.day) > maximumDay) next.day = padDatePart(maximumDay);
+    }
+    setParts(next);
+    onChange(next.month && next.day && next.year ? `${next.year}-${padDatePart(Number(next.month))}-${padDatePart(Number(next.day))}` : '');
+  }
+
+  return <div className="event-date-field">
+    <span>Date</span>
+    <div className="timeline-date-selects">
+      <select required aria-label="Event month" value={parts.month} onChange={(event) => choose('month', event.target.value)}><option value="">Month</option>{EVENT_MONTHS.map((month) => <option key={month} value={padDatePart(month)}>{padDatePart(month)}</option>)}</select>
+      <select required aria-label="Event day" value={parts.day} onChange={(event) => choose('day', event.target.value)}><option value="">Day</option>{availableDays.map((day) => <option key={day} value={padDatePart(day)}>{padDatePart(day)}</option>)}</select>
+      <select required aria-label="Event year" value={parts.year} onChange={(event) => choose('year', event.target.value)}><option value="">Year</option>{EVENT_YEARS.map((year) => <option key={year} value={year}>{year}</option>)}</select>
+    </div>
+  </div>;
+}
+
+function eventDateParts(iso: string) {
+  const [year = '', month = '', day = ''] = iso.split('-');
+  return { year, month, day };
+}
+
+function formatEventDate(iso: string) {
+  const [year, month, day] = iso.split('-').map(Number);
+  if (!year || !month || !day) return iso;
+  return new Intl.DateTimeFormat('en', { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(year, month - 1, day));
+}
+
+function EditorFrame({ eyebrow, title, description, children }: React.PropsWithChildren<{ eyebrow: string; title: string; description: string }>) { return <><div className="editor-heading"><p className="eyebrow">{eyebrow}</p><h2>{title}</h2><p>{description}</p></div>{children}</>; }
+function Field({ label, children }: React.PropsWithChildren<{ label: string }>) { return <label className="field"><span>{label}</span>{children}</label>; }
+function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) { return <label className="check"><input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} /><span>{label}</span></label>; }
+function CardList({ addLabel, add, children }: React.PropsWithChildren<{ addLabel: string; add: () => void }>) { return <div className="card-list">{children}<button type="button" className="add-card" onClick={add}>＋ {addLabel}</button></div>; }
+function EditorCard({ title, subtitle, remove, children }: React.PropsWithChildren<{ title: string; subtitle: string; remove: () => void }>) { return <article className="editor-card"><header><div><h3>{title}</h3><code>{subtitle}</code></div><button type="button" className="remove" onClick={remove} aria-label={`Remove ${title}`}>×</button></header>{children}</article>; }
+const freshCharacter = (sortOrder: number): CharacterDocument => ({ key: `character-${sortOrder + 1}`, name: '', initials: '', type: 'WITNESS', relationshipLabel: '', publicDescription: '', personality: '', hiddenBackground: '', openingMessage: '', promptMarkdown: '', timelineMarkdown: '', demoReply: '', sortOrder, knownFactKeys: [], revealableFactKeys: [], priorStatementEvidenceKey: null });
+const freshFact = (): FactDocument => ({ key: `fact-${crypto.randomUUID()}`, title: '', description: '', relatedCharacterKeys: [] });
+const freshEvidence = (sortOrder: number): EvidenceDocument => ({ key: `evidence-${sortOrder + 1}`, title: '', description: '', type: 'DOCUMENT', contentMarkdown: '', fileUrl: '', initialVisible: false, sortOrder, relatedFactKeys: [], relatedCharacterKeys: [] });
+const freshEvent = (sortOrder: number): EventDocument => ({ key: `event-${crypto.randomUUID()}`, date: '', time: null, title: '', description: '', sortOrder, characterKeys: [], publiclyKnown: false, knowledge: [] });

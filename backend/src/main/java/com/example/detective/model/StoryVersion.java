@@ -1,0 +1,142 @@
+package com.example.detective.model;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+@Entity
+@Table(name = "story_versions")
+public class StoryVersion extends BaseEntity {
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "story_id", nullable = false)
+    private Story story;
+
+    @Column(name = "version_number", nullable = false)
+    private int versionNumber;
+
+    @Column(nullable = false, length = 24)
+    private String status;
+
+    @Column(name = "intro_markdown", columnDefinition = "text")
+    private String introMarkdown;
+
+    @Column(name = "public_facts_markdown", columnDefinition = "text")
+    private String publicFactsMarkdown;
+
+    @Column(name = "research_notes_markdown", columnDefinition = "text")
+    private String researchNotesMarkdown;
+
+    @Column(length = 160)
+    private String dateline;
+
+    @Column(name = "location_label", length = 160)
+    private String locationLabel;
+
+    @Column(name = "victim_name", length = 200)
+    private String victimName;
+
+    @Column(name = "incident_location", length = 240)
+    private String incidentLocation;
+
+    @Column(name = "incident_window", length = 160)
+    private String incidentWindow;
+
+    @Column(name = "timeline_start_date")
+    private LocalDate timelineStartDate;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "solution_json", nullable = false, columnDefinition = "jsonb")
+    private Map<String, Object> solution = new LinkedHashMap<>();
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "manifest_json", nullable = false, columnDefinition = "jsonb")
+    private Map<String, Object> manifest = new LinkedHashMap<>();
+
+    @Column(name = "published_at")
+    private Instant publishedAt;
+
+    protected StoryVersion() {
+    }
+
+    public StoryVersion(Story story, int versionNumber) {
+        this.story = story;
+        this.versionNumber = versionNumber;
+        this.status = "DRAFT";
+    }
+
+    public void update(
+            String introMarkdown,
+            String publicFactsMarkdown,
+            String researchNotesMarkdown,
+            String dateline,
+            String locationLabel,
+            String victimName,
+            String incidentLocation,
+            String incidentWindow,
+            LocalDate timelineStartDate
+    ) {
+        this.introMarkdown = introMarkdown;
+        this.publicFactsMarkdown = publicFactsMarkdown;
+        this.researchNotesMarkdown = researchNotesMarkdown;
+        this.dateline = dateline;
+        this.locationLabel = locationLabel;
+        this.victimName = victimName;
+        this.incidentLocation = incidentLocation;
+        this.incidentWindow = incidentWindow;
+        this.timelineStartDate = timelineStartDate;
+    }
+
+    public void publish() {
+        this.status = "PUBLISHED";
+        this.publishedAt = Instant.now();
+    }
+
+    public Story getStory() {
+        return story;
+    }
+
+    public int getVersionNumber() {
+        return versionNumber;
+    }
+
+    public String getStatus() {
+        return status;
+    }
+
+    public String getDateline() {
+        return dateline;
+    }
+
+    public String getLocationLabel() {
+        return locationLabel;
+    }
+
+    public String getVictimName() {
+        return victimName;
+    }
+
+    public String getIncidentLocation() {
+        return incidentLocation;
+    }
+
+    public String getIncidentWindow() {
+        return incidentWindow;
+    }
+
+    public LocalDate getTimelineStartDate() { return timelineStartDate; }
+
+    public String getIntroMarkdown() { return introMarkdown; }
+    public String getPublicFactsMarkdown() { return publicFactsMarkdown; }
+    public String getResearchNotesMarkdown() { return researchNotesMarkdown; }
+    public Map<String, Object> getSolution() { return Map.copyOf(solution); }
+    public Instant getPublishedAt() { return publishedAt; }
+}

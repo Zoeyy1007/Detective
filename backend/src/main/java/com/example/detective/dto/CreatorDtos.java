@@ -1,0 +1,160 @@
+package com.example.detective.dto;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+public final class CreatorDtos {
+    private CreatorDtos() {
+    }
+
+    public record StoryListItem(
+            UUID id, String title, boolean sample, boolean owned, UUID versionId,
+            int versionNumber, String versionStatus, Instant updatedAt
+    ) {
+    }
+
+    public record CreateStoryRequest(String title) {
+    }
+
+    public record StoryDocument(
+            UUID id, String title, String description, boolean sample, boolean owned,
+            VersionDocument version, List<CharacterDocument> characters, List<FactDocument> facts,
+            List<EvidenceDocument> evidence, List<TimelineDocument> timeline, List<EventDocument> events,
+            List<StateDocument> states, List<RuleDocument> rules
+    ) {
+    }
+
+    public record SaveStoryDocument(
+            String title, String description,
+            VersionInput version, List<CharacterInput> characters, List<FactInput> facts,
+            List<EvidenceInput> evidence, List<TimelineInput> timeline, List<EventInput> events,
+            List<StateInput> states, List<RuleInput> rules
+    ) {
+    }
+
+    public record VersionDocument(
+            UUID id, int versionNumber, String status, String introMarkdown,
+            String publicFactsMarkdown, String researchNotesMarkdown,
+            String dateline, String locationLabel, String victimName,
+            String incidentLocation, String incidentWindow,
+            String timelineStartDate, Instant publishedAt
+    ) {
+    }
+
+    public record VersionInput(
+            String introMarkdown, String publicFactsMarkdown, String researchNotesMarkdown,
+            String dateline, String locationLabel, String victimName, String incidentLocation,
+            String incidentWindow, String timelineStartDate
+    ) {
+    }
+
+    public record CharacterDocument(
+            UUID id, String key, String name, String initials, String type, String relationshipLabel, String publicDescription,
+            String personality, String hiddenBackground, String openingMessage, String promptMarkdown,
+            String timelineMarkdown, String demoReply, int sortOrder, List<String> knownFactKeys,
+            List<String> revealableFactKeys, String priorStatementEvidenceKey
+    ) {
+    }
+
+    public record CharacterInput(
+            String key, String name, String initials, String type, String relationshipLabel, String publicDescription,
+            String personality, String hiddenBackground, String openingMessage, String promptMarkdown,
+            String timelineMarkdown, String demoReply, int sortOrder, List<String> knownFactKeys,
+            List<String> revealableFactKeys, String priorStatementEvidenceKey
+    ) {
+    }
+
+    public record FactDocument(
+            UUID id, String key, String title, String description, List<String> relatedCharacterKeys
+    ) {
+    }
+
+    public record FactInput(String key, String title, String description, List<String> relatedCharacterKeys) {
+    }
+
+    public record EvidenceDocument(
+            UUID id, String key, String title, String description, String type, String contentMarkdown,
+            String fileUrl, boolean initialVisible, int sortOrder, List<String> relatedFactKeys,
+            List<String> relatedCharacterKeys
+    ) {
+    }
+
+    public record EvidenceInput(
+            String key, String title, String description, String type, String contentMarkdown,
+            String fileUrl, boolean initialVisible, int sortOrder, List<String> relatedFactKeys,
+            List<String> relatedCharacterKeys
+    ) {
+    }
+
+    public record TimelineDocument(
+            UUID id, String key, String title, String description, String locationLabel,
+            String occurredAt, String endAt, String displayTime, int sortOrder, List<String> characterKeys,
+            boolean publiclyKnown, List<EventKnowledgeDocument> knowledge
+    ) {
+    }
+
+    public record TimelineInput(
+            String key, String title, String description, String locationLabel,
+            String occurredAt, String endAt, String displayTime, int sortOrder, List<String> characterKeys,
+            boolean publiclyKnown, List<EventKnowledgeInput> knowledge
+    ) {
+    }
+
+    public record EventDocument(
+            UUID id, String key, String date, String time, String title, String description,
+            int sortOrder, List<String> characterKeys, boolean publiclyKnown,
+            List<EventKnowledgeDocument> knowledge
+    ) {
+    }
+
+    public record EventInput(
+            String key, String date, String time, String title, String description,
+            int sortOrder, List<String> characterKeys, boolean publiclyKnown,
+            List<EventKnowledgeInput> knowledge
+    ) {
+    }
+
+    public record EventKnowledgeDocument(String characterKey, boolean concealed, String coverStory) {
+    }
+
+    public record EventKnowledgeInput(String characterKey, boolean concealed, String coverStory) {
+    }
+
+    public record StateDocument(
+            UUID id, String key, int stateNumber, String parentKey, String eventKey,
+            int childOrder, List<String> willUnlockEvidenceKeys
+    ) {
+    }
+
+    public record StateInput(
+            String key, int stateNumber, String parentKey, String eventKey,
+            int childOrder, List<String> willUnlockEvidenceKeys
+    ) {
+    }
+
+    public record RuleDocument(
+            UUID id, String key, String name, Map<String, Object> condition,
+            boolean enabled, int evaluationOrder, List<ActionDocument> actions
+    ) {
+    }
+
+    public record RuleInput(
+            String key, String name, Map<String, Object> condition,
+            boolean enabled, int evaluationOrder, List<ActionInput> actions
+    ) {
+    }
+
+    public record ActionDocument(
+            UUID id, int actionOrder, String actionType, String targetType,
+            String targetKey, Map<String, Object> configuration
+    ) {
+    }
+
+    public record ActionInput(
+            int actionOrder, String actionType, String targetType,
+            String targetKey, Map<String, Object> configuration
+    ) {
+    }
+}

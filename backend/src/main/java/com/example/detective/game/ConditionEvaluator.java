@@ -1,0 +1,115 @@
+package com.example.detective.game;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import org.springframework.stereotype.Component;
+
+@Component
+public class ConditionEvaluator {
+    public boolean matches(Map<String, Object> condition, GameState state, GameEvent event) {
+        String type = text(condition.get("type")).toUpperCase(Locale.ROOT);
+        return switch (type) {
+            case "ALWAYS" -> true;
+            case "AND" -> children(condition).stream().allMatch(child -> matches(child, state, event));
+            case "OR" -> children(condition).stream().anyMatch(child -> matches(child, state, event));
+            case "NOT" -> !matches(child(condition), state, event);
+            case "COMMAND_IS" -> equalsAny(event.command(), condition, "command", "value");
+            case "CHARACTER_OPENED" -> "OPEN_CHARACTER".equals(event.command())
+                    && equalsAny(event.characterKey(), condition, "characterKey", "characterId");
+            case "MESSAGE_CONTAINS_ANY" -> containsKeywords(event, condition, false);
+            case "MESSAGE_CONTAINS_ALL" -> containsKeywords(event, condition, true);
+            case "FACT_DISCOVERED" -> containsAny(state.factKeys(), condition, "factKey", "factId", "key");
+            case "EVIDENCE_DISCOVERED" -> containsAny(state.evidenceKeys(), condition, "evidenceKey", "evidenceId", "key");
+            case "EVENT_OCCURRED" -> containsAny(state.eventTypes(), condition, "eventType", "value");
+            case "GAME_STATUS" -> equalsAny(state.session().getStatus(), condition, "status", "value");
+            case "STATE_EQUALS" -> Objects.equals(
+                    state.session().getStateValue(text(condition.get("key"))),
+                    condition.get("value")
+            );
+            default -> false;
+        };
+    }
+
+    public boolean isSupported(Map<String, Object> condition) {
+        String type = text(condition.get("type")).toUpperCase(Locale.ROOT);
+        return switch (type) {
+            case "ALWAYS", "COMMAND_IS", "CHARACTER_OPENED", "MESSAGE_CONTAINS_ANY",
+                    "MESSAGE_CONTAINS_ALL", "FACT_DISCOVERED", "EVIDENCE_DISCOVERED",
+                    "EVENT_OCCURRED", "GAME_STATUS", "STATE_EQUALS" -> true;
+            case "AND", "OR" -> !children(condition).isEmpty()
+                    && children(condition).stream().allMatch(this::isSupported);
+            case "NOT" -> !child(condition).isEmpty() && isSupported(child(condition));
+            default -> false;
+        };
+    }
+
+    private boolean containsKeywords(GameEvent event, Map<String, Object> condition, boolean requireAll) {
+        if (!"PROCESS_MESSAGE".equals(event.command()) || event.message() == null) {
+            return false;
+        }
+        Object raw = condition.get("keywords");
+        if (!(raw instanceof List<?> values) || values.isEmpty()) {
+            return false;
+        }
+        String message = event.message().toLowerCase(Locale.ROOT);
+        var matches = values.stream()
+                .map(this::text)
+                .filter(value -> !value.isBlank())
+                .map(value -> value.toLowerCase(Locale.ROOT))
+                .map(message::contains)
+                .toList();
+        return !matches.isEmpty() && (requireAll ? matches.stream().allMatch(Boolean::booleanValue)
+                : matches.stream().anyMatch(Boolean::booleanValue));
+    }
+
+    private boolean containsAny(Iterable<String> available, Map<String, Object> condition, String... keys) {
+        for (String candidate : available) {
+            if (equalsAny(candidate, condition, keys)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean equalsAny(String actual, Map<String, Object> condition, String... keys) {
+        if (actual == null) {
+            return false;
+        }
+        for (String key : keys) {
+            String expected = text(condition.get(key));
+            if (!expected.isBlank() && actual.equalsIgnoreCase(expected)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Map<String, Object> child(Map<String, Object> condition) {
+        Object value = condition.get("condition");
+        if (!(value instanceof Map<?, ?> map)) {
+            return Map.of();
+        }
+        return copy(map);
+    }
+
+    private List<Map<String, Object>> children(Map<String, Object> condition) {
+        Object value = condition.get("conditions");
+        if (!(value instanceof List<?> list)) {
+            return List.of();
+        }
+        return list.stream().filter(Map.class::isInstance).map(Map.class::cast).map(this::copy).toList();
+    }
+
+    private Map<String, Object> copy(Map<?, ?> source) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        source.forEach((key, value) -> result.put(String.valueOf(key), value));
+        return result;
+    }
+
+    private String text(Object value) {
+        return value == null ? "" : String.valueOf(value).trim();
+    }
+}
