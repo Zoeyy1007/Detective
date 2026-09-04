@@ -35,6 +35,9 @@ public class StoryVersion extends BaseEntity {
     @Column(name = "research_notes_markdown", columnDefinition = "text")
     private String researchNotesMarkdown;
 
+    @Column(name = "game_instructions_markdown", columnDefinition = "text")
+    private String gameInstructionsMarkdown;
+
     @Column(length = 160)
     private String dateline;
 
@@ -137,6 +140,11 @@ public class StoryVersion extends BaseEntity {
     public String getIntroMarkdown() { return introMarkdown; }
     public String getPublicFactsMarkdown() { return publicFactsMarkdown; }
     public String getResearchNotesMarkdown() { return researchNotesMarkdown; }
+    public String getGameInstructionsMarkdown() { return gameInstructionsMarkdown; }
     public Map<String, Object> getSolution() { return Map.copyOf(solution); }
     public Instant getPublishedAt() { return publishedAt; }
+
+    public void setGameInstructionsMarkdown(String gameInstructionsMarkdown) {
+        this.gameInstructionsMarkdown = gameInstructionsMarkdown;
+    }
 }

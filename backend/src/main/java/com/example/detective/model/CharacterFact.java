@@ -46,4 +46,5 @@ public class CharacterFact extends BaseEntity {
     public Fact getFact() { return fact; }
     public String getKnowledgeLevel() { return knowledgeLevel; }
     public boolean isMayReveal() { return mayReveal; }
+    public Map<String, Object> getRevealCondition() { return Map.copyOf(revealCondition); }
 }

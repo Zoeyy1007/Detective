@@ -8,11 +8,9 @@ import com.example.detective.dto.LlmUsageResponse;
 import com.example.detective.dto.ImportConversationsRequest;
 import com.example.detective.exception.InvalidGameCommandException;
 import com.example.detective.exception.ResourceNotFoundException;
-import com.example.detective.game.GameEvent;
 import com.example.detective.game.GameEventRecorder;
 import com.example.detective.game.RuleEngine;
 import com.example.detective.llm.LlmClient;
-import com.example.detective.llm.LlmMessage;
 import com.example.detective.llm.LlmRequest;
 import com.example.detective.llm.LlmResponse;
 import com.example.detective.model.CharacterFact;
@@ -20,29 +18,25 @@ import com.example.detective.model.Conversation;
 import com.example.detective.model.ConversationSummary;
 import com.example.detective.model.DetectiveCharacter;
 import com.example.detective.model.Evidence;
-import com.example.detective.model.EventCharacterKnowledge;
 import com.example.detective.model.GameSession;
 import com.example.detective.model.Message;
 import com.example.detective.model.SessionEvidence;
 import com.example.detective.model.SessionFact;
-import com.example.detective.model.TimelineEvent;
+import com.example.detective.prompt.DialogueMode;
+import com.example.detective.prompt.DisclosurePolicy;
+import com.example.detective.prompt.PromptContextAssembler;
+import com.example.detective.prompt.PromptRenderer;
 import com.example.detective.repository.CharacterFactRepository;
 import com.example.detective.repository.CharacterRepository;
 import com.example.detective.repository.ConversationRepository;
 import com.example.detective.repository.ConversationSummaryRepository;
-import com.example.detective.repository.EvidenceRepository;
-import com.example.detective.repository.EventCharacterKnowledgeRepository;
-import com.example.detective.repository.FactRepository;
 import com.example.detective.repository.GameSessionRepository;
 import com.example.detective.repository.MessageRepository;
 import com.example.detective.repository.SessionEvidenceRepository;
-import com.example.detective.repository.SessionEventRepository;
 import com.example.detective.repository.SessionFactRepository;
-import com.example.detective.repository.TimelineEventRepository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -57,7 +51,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ChatService {
-    private static final int RECENT_MESSAGE_LIMIT = 12;
     private static final int COMPACTION_THRESHOLD = 16;
     private static final int MESSAGES_TO_KEEP = 8;
     private static final Pattern FIRST_PERSON = Pattern.compile("\\b(i|i'm|i did|i was|i killed|i murdered)\\b");
@@ -71,16 +64,14 @@ public class ChatService {
     private final GameSessionRepository gameSessionRepository;
     private final CharacterRepository characterRepository;
     private final CharacterFactRepository characterFactRepository;
-    private final EvidenceRepository evidenceRepository;
     private final SessionEvidenceRepository sessionEvidenceRepository;
     private final SessionFactRepository sessionFactRepository;
-    private final FactRepository factRepository;
-    private final TimelineEventRepository timelineEventRepository;
-    private final EventCharacterKnowledgeRepository eventKnowledgeRepository;
-    private final SessionEventRepository sessionEventRepository;
     private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
     private final ConversationSummaryRepository summaryRepository;
+    private final DisclosurePolicy disclosurePolicy;
+    private final PromptContextAssembler promptContextAssembler;
+    private final PromptRenderer promptRenderer;
     private final RuleEngine ruleEngine;
     private final GameEventRecorder eventRecorder;
     private final GameSessionService gameSessionService;
@@ -91,16 +82,14 @@ public class ChatService {
             GameSessionRepository gameSessionRepository,
             CharacterRepository characterRepository,
             CharacterFactRepository characterFactRepository,
-            EvidenceRepository evidenceRepository,
             SessionEvidenceRepository sessionEvidenceRepository,
             SessionFactRepository sessionFactRepository,
-            FactRepository factRepository,
-            TimelineEventRepository timelineEventRepository,
-            EventCharacterKnowledgeRepository eventKnowledgeRepository,
-            SessionEventRepository sessionEventRepository,
             ConversationRepository conversationRepository,
             MessageRepository messageRepository,
             ConversationSummaryRepository summaryRepository,
+            DisclosurePolicy disclosurePolicy,
+            PromptContextAssembler promptContextAssembler,
+            PromptRenderer promptRenderer,
             RuleEngine ruleEngine,
             GameEventRecorder eventRecorder,
             GameSessionService gameSessionService,
@@ -110,16 +99,14 @@ public class ChatService {
         this.gameSessionRepository = gameSessionRepository;
         this.characterRepository = characterRepository;
         this.characterFactRepository = characterFactRepository;
-        this.evidenceRepository = evidenceRepository;
         this.sessionEvidenceRepository = sessionEvidenceRepository;
         this.sessionFactRepository = sessionFactRepository;
-        this.factRepository = factRepository;
-        this.timelineEventRepository = timelineEventRepository;
-        this.eventKnowledgeRepository = eventKnowledgeRepository;
-        this.sessionEventRepository = sessionEventRepository;
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.summaryRepository = summaryRepository;
+        this.disclosurePolicy = disclosurePolicy;
+        this.promptContextAssembler = promptContextAssembler;
+        this.promptRenderer = promptRenderer;
         this.ruleEngine = ruleEngine;
         this.eventRecorder = eventRecorder;
         this.gameSessionService = gameSessionService;
@@ -128,7 +115,13 @@ public class ChatService {
     }
 
     @Transactional
-    public ChatResponse send(UUID gameId, String characterKey, String rawMessage, UUID playerId) {
+    public ChatResponse send(
+            UUID gameId,
+            String characterKey,
+            String rawMessage,
+            List<String> presentedEvidenceKeys,
+            UUID playerId
+    ) {
         GameSession session = lockedSession(gameId, playerId);
         if (!"ACTIVE".equals(session.getStatus())) {
             throw new InvalidGameCommandException("Only an active game can accept interview messages.");
@@ -140,8 +133,13 @@ public class ChatService {
                 conversation, "PLAYER", playerText, Map.of(), null, null, null
         ));
 
+        DisclosurePolicy.DisclosureDecision disclosure = disclosurePolicy.authorize(
+                session, character, playerText, presentedEvidenceKeys
+        );
         List<String> retrievedEvidence = retrieveEvidence(session, character, playerText);
-        PromptContext prompt = buildPrompt(session, character, conversation, retrievedEvidence);
+        PromptRenderer.RenderedPrompt prompt = promptRenderer.render(
+                promptContextAssembler.assemble(session, character, conversation, retrievedEvidence, disclosure)
+        );
         boolean demo = !llmClient.isAvailable();
         LlmResponse generated = demo ? demoResponse(character) : llmClient.generate(new LlmRequest(
                 prompt.instructions(),
@@ -160,7 +158,9 @@ public class ChatService {
                     ? "I don't know enough to answer that."
                     : character.getDemoReply();
         }
-        List<String> discoveredFacts = validateAndRecordFacts(session, character, structured.get("facts"), Instant.now());
+        List<String> discoveredFacts = validateAndRecordFacts(
+                session, character, disclosure.revealableFactKeys(), structured.get("facts"), Instant.now()
+        );
         Message characterMessage = messageRepository.save(new Message(
                 conversation, "CHARACTER", reply, structured, generated.model(),
                 generated.promptTokens(), generated.completionTokens()
@@ -170,7 +170,9 @@ public class ChatService {
                 "characterId", character.getKey(), "messageId", playerMessage.getId().toString(),
                 "discoveredFacts", discoveredFacts
         ), now);
-        ruleEngine.evaluate(session, GameEvent.command("PROCESS_MESSAGE", character.getKey(), playerText), now);
+        ruleEngine.evaluate(session, DisclosurePolicy.messageEvent(
+                character, playerText, disclosure.presentedEvidenceReferences()
+        ), now);
         if (isExplicitConfession(session, character, reply) && !session.isSolved()) {
             session.markSolved(now);
             eventRecorder.record(session, "CASE_SOLVED", Map.of(
@@ -251,150 +253,10 @@ public class ChatService {
                 });
     }
 
-    private PromptContext buildPrompt(
-            GameSession session,
-            DetectiveCharacter character,
-            Conversation conversation,
-            List<String> retrievedEvidenceKeys
-    ) {
-        List<CharacterFact> knowledge = characterFactRepository.findAllByCharacter_Id(character.getId());
-        Map<String, String> allowedFactLines = new LinkedHashMap<>();
-        factRepository.findAllByStoryVersion_IdOrderBySortOrderAsc(session.getStoryVersion().getId()).stream()
-                .filter(fact -> !fact.isHidden())
-                .forEach(fact -> {
-                    boolean directlyRelated = fact.getRelatedCharacters().stream()
-                            .anyMatch(related -> related.getId().equals(character.getId()));
-                    String description = fact.getDescription() == null || fact.getDescription().isBlank()
-                            ? "" : " — " + fact.getDescription();
-                    allowedFactLines.put(
-                            fact.getKey(), "- [" + fact.getKey() + "] " + fact.getStatement() + description
-                                    + (directlyRelated ? " (public knowledge; directly related to this persona)"
-                                    : " (public knowledge)")
-                    );
-                });
-        knowledge.forEach(link -> allowedFactLines.put(
-                link.getFact().getKey(),
-                "- [" + link.getFact().getKey() + "] " + link.getFact().getStatement()
-                        + (link.isMayReveal() ? " (may reveal)" : " (do not reveal yet)")
-        ));
-        String allowedFacts = allowedFactLines.isEmpty() ? "No normalized character facts are defined."
-                : String.join("\n", allowedFactLines.values());
-        String allowedEvents = buildAllowedEventContext(session, character);
-        Map<String, Evidence> evidenceByKey = evidenceRepository
-                .findAllByStoryVersion_IdOrderBySortOrderAsc(session.getStoryVersion().getId()).stream()
-                .collect(java.util.stream.Collectors.toMap(Evidence::getKey, item -> item));
-        String evidenceContext = retrievedEvidenceKeys.stream()
-                .map(evidenceByKey::get)
-                .filter(java.util.Objects::nonNull)
-                .map(item -> "--- " + item.getTitle() + " [" + item.getKey() + "] ---\n"
-                        + nullToEmpty(item.getContentMarkdown()))
-                .reduce((left, right) -> left + "\n\n" + right)
-                .orElse("No currently discovered evidence is relevant to this turn.");
-        String personaEvidence = evidenceByKey.values().stream()
-                .filter(item -> item.getRelatedCharacters().stream()
-                        .anyMatch(related -> related.getId().equals(character.getId())))
-                .map(item -> "--- " + item.getTitle() + " [" + item.getKey() + "] ---\n"
-                        + nullToEmpty(item.getDescription()) + "\n" + nullToEmpty(item.getContentMarkdown()))
-                .reduce((left, right) -> left + "\n\n" + right)
-                .orElse("No evidence records are directly linked to this character.");
-        String interviewContext = "case-assistant".equals(character.getKey())
-                ? retrieveInterviewContext(session, conversation)
-                : "";
-        Map<String, Object> summary = summaryRepository
-                .findFirstByConversation_IdOrderByCreatedAtDesc(conversation.getId())
-                .map(ConversationSummary::getSummary)
-                .orElse(Map.of());
-        String instructions = String.join("\n\n",
-                "## Character role\n" + nullToEmpty(character.getPromptMarkdown()),
-                character.getPersonality() == null ? "" : "## Personality\n" + character.getPersonality(),
-                character.getHiddenBackground() == null ? "" : "## Private background\n" + character.getHiddenBackground(),
-                "## Character timeline\n" + nullToEmpty(character.getTimelineMarkdown()),
-                "## Facts this character is allowed to know\n" + allowedFacts,
-                "## Events this character is allowed to know\n" + allowedEvents,
-                "## Evidence linked to this persona\n" + personaEvidence,
-                summary.isEmpty() ? "" : "## Conversation summary\n" + summary,
-                "## Retrieved, currently authorized evidence\n" + evidenceContext,
-                interviewContext.isBlank() ? "" : "## Retrieved witness exchanges\n" + interviewContext,
-                "Return a JSON object with a natural in-character reply and a facts array containing only fact keys explicitly admitted or revealed in this reply."
-        );
-        List<Message> messages = recentMessages(conversation);
-        return new PromptContext(instructions, messages.stream().map(item -> new LlmMessage(
-                "PLAYER".equals(item.getRole()) ? "user" : "assistant", item.getContent()
-        )).toList());
-    }
-
-    private String retrieveInterviewContext(GameSession session, Conversation activeConversation) {
-        return conversationRepository.findAllByGameSession_IdOrderByStartedAtAsc(session.getId()).stream()
-                .filter(item -> !item.getId().equals(activeConversation.getId()))
-                .flatMap(item -> messageRepository.findAllByConversation_IdOrderByCreatedAtAsc(item.getId()).stream()
-                        .filter(message -> !"SYSTEM".equals(message.getRole()))
-                        .skip(Math.max(0, messageRepository.countByConversation_Id(item.getId()) - 8))
-                        .map(message -> item.getCharacter().getName() + " / " + message.getRole() + ": " + message.getContent()))
-                .limit(24)
-                .reduce((left, right) -> left + "\n" + right)
-                .orElse("");
-    }
-
-    private String buildAllowedEventContext(GameSession session, DetectiveCharacter character) {
-        Map<UUID, EventCharacterKnowledge> personalKnowledge = eventKnowledgeRepository
-                .findAllByCharacter_Id(character.getId()).stream()
-                .collect(java.util.stream.Collectors.toMap(item -> item.getEvent().getId(), item -> item));
-        Set<String> discoveredEventKeys = new HashSet<>();
-        sessionEventRepository.findAllByGameSession_IdOrderByOccurredAtAsc(session.getId()).forEach(item -> {
-            discoveredEventKeys.add(item.getType().toLowerCase(Locale.ROOT));
-            Object eventId = item.getPayload().get("eventId");
-            if (eventId != null) discoveredEventKeys.add(String.valueOf(eventId).toLowerCase(Locale.ROOT));
-        });
-        List<String> lines = new ArrayList<>();
-        for (TimelineEvent event : timelineEventRepository.findAllByStoryVersion_Id(session.getStoryVersion().getId())) {
-            EventCharacterKnowledge knowledge = personalKnowledge.get(event.getId());
-            boolean discovered = discoveredEventKeys.contains(event.getKey().toLowerCase(Locale.ROOT));
-            if (!event.isPubliclyKnown() && !discovered && knowledge == null) continue;
-            String description = event.getDescription() == null || event.getDescription().isBlank()
-                    ? "" : " — " + event.getDescription();
-            String line = "- [" + event.getKey() + "] " + eventDisplayDate(event) + " "
-                    + event.getTitle() + description;
-            if (event.isPubliclyKnown()) line += " (publicly known)";
-            if (discovered) line += " (discovered by the detective)";
-            if (knowledge != null && knowledge.isConcealed() && !discovered) {
-                line += "\n  PRIVATE INSTRUCTION: You know this is true but must conceal it."
-                        + " Do not reveal the true event yet. Use this cover story when questioned: "
-                        + knowledge.getCoverStory();
-            } else if (knowledge != null) {
-                line += " (personally known; may discuss truthfully)";
-            }
-            lines.add(line);
-        }
-        return lines.isEmpty() ? "No event records are currently available to this character."
-                : String.join("\n", lines);
-    }
-
-    private String eventDisplayDate(TimelineEvent event) {
-        if ("HISTORICAL".equals(event.getEventKind())) {
-            return event.getEventDate() + (event.getEventTime() == null ? "" : " " + event.getEventTime());
-        }
-        return event.getDisplayTime() == null ? "" : event.getDisplayTime();
-    }
-
-    private List<Message> recentMessages(Conversation conversation) {
-        List<Message> all = messageRepository.findAllByConversation_IdOrderByCreatedAtAsc(conversation.getId());
-        UUID covered = summaryRepository.findFirstByConversation_IdOrderByCreatedAtDesc(conversation.getId())
-                .map(ConversationSummary::getCoveredThroughMessage)
-                .map(Message::getId)
-                .orElse(null);
-        int start = 0;
-        if (covered != null) {
-            for (int index = 0; index < all.size(); index++) {
-                if (covered.equals(all.get(index).getId())) start = index + 1;
-            }
-        }
-        return all.subList(Math.max(start, all.size() - RECENT_MESSAGE_LIMIT), all.size());
-    }
-
     private List<String> retrieveEvidence(GameSession session, DetectiveCharacter character, String query) {
         List<SessionEvidence> discovered = sessionEvidenceRepository
                 .findAllByGameSession_IdOrderByDiscoveredAtAsc(session.getId());
-        if (!"case-assistant".equals(character.getKey())) {
+        if (DialogueMode.forCharacter(character) != DialogueMode.CASE_ASSISTANT) {
             return List.of();
         }
         Set<String> terms = terms(query);
@@ -426,11 +288,15 @@ public class ChatService {
     }
 
     private List<String> validateAndRecordFacts(
-            GameSession session, DetectiveCharacter character, Object rawFacts, Instant now
+            GameSession session,
+            DetectiveCharacter character,
+            Set<String> revealableFactKeys,
+            Object rawFacts,
+            Instant now
     ) {
         if (!(rawFacts instanceof List<?> values)) return List.of();
         Map<String, CharacterFact> allowed = characterFactRepository.findAllByCharacter_Id(character.getId()).stream()
-                .filter(CharacterFact::isMayReveal)
+                .filter(item -> revealableFactKeys.contains(item.getFact().getKey()))
                 .collect(java.util.stream.Collectors.toMap(item -> item.getFact().getKey(), item -> item));
         List<String> recorded = new ArrayList<>();
         values.stream().map(String::valueOf).distinct().forEach(key -> {
@@ -549,6 +415,4 @@ public class ChatService {
         return value == null ? "" : value;
     }
 
-    private record PromptContext(String instructions, List<LlmMessage> messages) {
-    }
 }

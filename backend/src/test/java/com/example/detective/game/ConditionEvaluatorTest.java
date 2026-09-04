@@ -50,13 +50,25 @@ class ConditionEvaluatorTest {
                 GameEvent.command("PROCESS_MESSAGE", "alice", "key")));
         assertTrue(evaluator.matches(Map.of("type", "STATE_EQUALS", "key", "alarmRaised", "value", true), state,
                 GameEvent.command("PROCESS_MESSAGE", "alice", "key")));
+        assertTrue(evaluator.matches(
+                Map.of("type", "EVIDENCE_PRESENTED", "evidenceKey", "receipt"), state,
+                new GameEvent(
+                        "PROCESS_MESSAGE", "alice", "Explain this",
+                        Map.of("presentedEvidence", List.of("receipt"))
+                )
+        ));
+        assertFalse(evaluator.matches(
+                Map.of("type", "EVIDENCE_PRESENTED", "evidenceKey", "receipt"), state,
+                GameEvent.command("PROCESS_MESSAGE", "alice", "I mention the receipt")
+        ));
     }
 
     @Test
     void validatesOnlySupportedConditionTrees() {
         assertTrue(evaluator.isSupported(Map.of("type", "OR", "conditions", List.of(
                 Map.of("type", "CHARACTER_OPENED", "characterKey", "alice"),
-                Map.of("type", "FACT_DISCOVERED", "factKey", "copied-key")
+                Map.of("type", "FACT_DISCOVERED", "factKey", "copied-key"),
+                Map.of("type", "EVIDENCE_PRESENTED", "evidenceKey", "receipt")
         ))));
         assertFalse(evaluator.isSupported(Map.of("type", "RUN_ARBITRARY_JAVA")));
     }

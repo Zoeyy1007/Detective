@@ -23,6 +23,9 @@ public class ConditionEvaluator {
             case "MESSAGE_CONTAINS_ALL" -> containsKeywords(event, condition, true);
             case "FACT_DISCOVERED" -> containsAny(state.factKeys(), condition, "factKey", "factId", "key");
             case "EVIDENCE_DISCOVERED" -> containsAny(state.evidenceKeys(), condition, "evidenceKey", "evidenceId", "key");
+            case "EVIDENCE_PRESENTED" -> containsAny(
+                    payloadStrings(event, "presentedEvidence"), condition, "evidenceKey", "evidenceId", "key"
+            );
             case "EVENT_OCCURRED" -> containsAny(state.eventTypes(), condition, "eventType", "value");
             case "GAME_STATUS" -> equalsAny(state.session().getStatus(), condition, "status", "value");
             case "STATE_EQUALS" -> Objects.equals(
@@ -38,7 +41,7 @@ public class ConditionEvaluator {
         return switch (type) {
             case "ALWAYS", "COMMAND_IS", "CHARACTER_OPENED", "MESSAGE_CONTAINS_ANY",
                     "MESSAGE_CONTAINS_ALL", "FACT_DISCOVERED", "EVIDENCE_DISCOVERED",
-                    "EVENT_OCCURRED", "GAME_STATUS", "STATE_EQUALS" -> true;
+                    "EVIDENCE_PRESENTED", "EVENT_OCCURRED", "GAME_STATUS", "STATE_EQUALS" -> true;
             case "AND", "OR" -> !children(condition).isEmpty()
                     && children(condition).stream().allMatch(this::isSupported);
             case "NOT" -> !child(condition).isEmpty() && isSupported(child(condition));
@@ -72,6 +75,12 @@ public class ConditionEvaluator {
             }
         }
         return false;
+    }
+
+    private List<String> payloadStrings(GameEvent event, String key) {
+        Object value = event.payload().get(key);
+        if (!(value instanceof List<?> values)) return List.of();
+        return values.stream().map(this::text).filter(item -> !item.isBlank()).toList();
     }
 
     private boolean equalsAny(String actual, Map<String, Object> condition, String... keys) {

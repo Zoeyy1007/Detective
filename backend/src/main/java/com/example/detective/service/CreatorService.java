@@ -158,6 +158,7 @@ public class CreatorService {
                 source.getVictimName(), source.getIncidentLocation(), source.getIncidentWindow(),
                 source.getTimelineStartDate()
         );
+        draft.setGameInstructionsMarkdown(source.getGameInstructionsMarkdown());
         versionRepository.save(draft);
         cloneContent(source, draft);
         return toDocument(story, draft, creatorId);

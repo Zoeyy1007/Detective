@@ -33,7 +33,9 @@ public class ChatController {
             @AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody ChatMessageRequest request
     ) {
-        return chatService.send(gameId, characterId, request.message(), user.id());
+        return chatService.send(
+                gameId, characterId, request.message(), request.presentedEvidenceKeys(), user.id()
+        );
     }
 
     @GetMapping("/characters/{characterId}/messages")
