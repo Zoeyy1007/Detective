@@ -132,7 +132,7 @@ public class GameSessionService {
         GameSession session = gameSessionRepository.findByIdForUpdateAndPlayerId(gameId, playerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Game session not found: " + gameId));
         String action = request.action().trim().toUpperCase(Locale.ROOT);
-        if ("ABANDONED".equals(session.getStatus()) && !"ABANDON_GAME".equals(action)) {
+        if (session.isAbandoned() && !"ABANDON_GAME".equals(action)) {
             throw new InvalidGameCommandException("An abandoned game session cannot accept new commands.");
         }
         Instant now = Instant.now();
@@ -173,13 +173,16 @@ public class GameSessionService {
         eventRecorder.record(session, "CHARACTER_OPENED", Map.of(
                 "characterId", character.getKey()
         ), now);
-        return ruleEngine.evaluate(
+        RuleEngine.RuleEvaluation evaluation = ruleEngine.evaluate(
                 session, GameEvent.command("OPEN_CHARACTER", character.getKey(), null), now
-        ).evidenceKeys();
+        );
+        if (!evaluation.ruleKeys().isEmpty()) session.advanceContextRevision();
+        return evaluation.evidenceKeys();
     }
 
     private void abandonGame(GameSession session, Instant now) {
         if (session.abandon(now)) {
+            session.advanceContextRevision();
             eventRecorder.record(session, "SESSION_ABANDONED", Map.of(), now);
         }
     }
@@ -209,6 +212,7 @@ public class GameSessionService {
         eventRecorder.record(session, "ARCHIVE_UNLOCKED", Map.of(
                 "releasedEvidenceCount", newlyUnlocked.size()
         ), now);
+        session.advanceContextRevision();
         return List.copyOf(newlyUnlocked);
     }
 

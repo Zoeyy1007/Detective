@@ -10,15 +10,13 @@ async function worker() {
 
 const env = { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } };
 const context = { waitUntil() {}, passThroughOnException() {} };
-test("server-renders a dedicated case library and investigation workspace", async () => {
+test("server-renders the authenticated application shell", async () => {
   const app = await worker();
   const response = await app.fetch(new Request("http://localhost/", { headers: { accept: "text/html" } }), env, context);
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /<title>Detective Case Terminal<\/title>/i);
-  assert.match(html, /CASE LIBRARY/);
-  assert.match(html, /The Silent Return/);
-  assert.match(html, /The Meridian Echo/);
+  assert.match(html, /Opening the case terminal/);
 
   const caseResponse = await app.fetch(new Request("http://localhost/case?story=the-silent-return", { headers: { accept: "text/html" } }), env, context);
   assert.equal(caseResponse.status, 200);
@@ -71,6 +69,15 @@ test("delegates game state, chat, prompt construction, and conversation memory t
   assert.match(gameApi, /\/api\/games/);
   assert.match(gameApi, /characters\/\$\{encodeURIComponent\(characterId\)\}\/messages/);
   assert.match(chatRoute, /sendCharacterMessage/);
+  assert.match(casePage, /crypto\.randomUUID\(\)/);
+  assert.match(chatRoute, /clientTurnId/);
+  assert.match(gameApi, /clientTurnId/);
+  assert.match(casePage, /pendingTurn/);
+  assert.match(casePage, /getDialogueTurnStatus/);
+  assert.match(casePage, /Authorization: `Bearer \$\{token\}`/);
+  assert.match(chatRoute, /request\.headers\.get\("authorization"\)/);
+  assert.match(chatRoute, /shouldCompact: result\.shouldCompact/);
+  assert.doesNotMatch(gameApi, /clientTurnId\?: string/);
   assert.doesNotMatch(`${casePage}${chatRoute}${envExample}`, /OPENAI_API_KEY|LLM_API_KEY|generated-agent-prompts|promptMarkdown/);
   assert.doesNotMatch(`${casePage}${chatRoute}`, /progressToken|signProgress|verifyProgress/);
 });

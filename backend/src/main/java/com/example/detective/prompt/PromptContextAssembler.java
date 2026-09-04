@@ -13,7 +13,6 @@ import com.example.detective.model.Message;
 import com.example.detective.model.SessionEvent;
 import com.example.detective.model.TimelineEvent;
 import com.example.detective.repository.CharacterFactRepository;
-import com.example.detective.repository.ConversationRepository;
 import com.example.detective.repository.ConversationSummaryRepository;
 import com.example.detective.repository.EventCharacterKnowledgeRepository;
 import com.example.detective.repository.FactRepository;
@@ -37,6 +36,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class PromptContextAssembler {
     private static final int RECENT_MESSAGE_LIMIT = 12;
+    private static final int EVIDENCE_CONTENT_LIMIT = 6_000;
 
     private final CharacterFactRepository characterFactRepository;
     private final FactRepository factRepository;
@@ -45,7 +45,6 @@ public class PromptContextAssembler {
     private final SessionEventRepository sessionEventRepository;
     private final SessionEvidenceRepository sessionEvidenceRepository;
     private final SessionFactRepository sessionFactRepository;
-    private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
     private final ConversationSummaryRepository summaryRepository;
 
@@ -57,7 +56,6 @@ public class PromptContextAssembler {
             SessionEventRepository sessionEventRepository,
             SessionEvidenceRepository sessionEvidenceRepository,
             SessionFactRepository sessionFactRepository,
-            ConversationRepository conversationRepository,
             MessageRepository messageRepository,
             ConversationSummaryRepository summaryRepository
     ) {
@@ -68,7 +66,6 @@ public class PromptContextAssembler {
         this.sessionEventRepository = sessionEventRepository;
         this.sessionEvidenceRepository = sessionEvidenceRepository;
         this.sessionFactRepository = sessionFactRepository;
-        this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.summaryRepository = summaryRepository;
     }
@@ -78,6 +75,7 @@ public class PromptContextAssembler {
             DetectiveCharacter character,
             Conversation conversation,
             List<String> retrievedEvidenceKeys,
+            List<AuthorizedPromptContext.InterviewExcerpt> interviewExcerpts,
             PresentedEvidenceService.PresentationContext presentation,
             DisclosurePolicy.DisclosureDecision disclosure
     ) {
@@ -85,34 +83,46 @@ public class PromptContextAssembler {
         ConversationSummary summary = summaryRepository
                 .findFirstByConversation_IdOrderByCreatedAtDesc(conversation.getId())
                 .orElse(null);
-        return new AuthorizedPromptContext(
-                mode,
+        AuthorizedPromptContext.Persona persona = new AuthorizedPromptContext.Persona(
+                character.getName(), character.getPromptMarkdown(), character.getPersonality(),
+                character.getHiddenBackground(), character.getTimelineMarkdown()
+        );
+        List<AuthorizedPromptContext.FactEntry> facts = authorizedFacts(
+                session, character, mode, disclosure.revealableFactKeys()
+        );
+        List<AuthorizedPromptContext.EventEntry> events = authorizedEvents(
+                session, character, mode, disclosure.revealableEventKeys()
+        );
+        List<AuthorizedPromptContext.EvidenceEntry> currentEvidence = presentation.currentEvidence() == null
+                ? List.of()
+                : List.of(evidenceEntry(presentation.currentEvidence()));
+        List<AuthorizedPromptContext.EvidenceEntry> previousEvidence = presentation
+                .previouslyPresentedEvidence().stream().map(this::evidenceEntry).toList();
+        ConversationMemory memory = summary == null
+                ? ConversationMemory.empty()
+                : ConversationMemory.fromMap(summary.getSummary());
+        List<LlmMessage> recent = recentMessages(conversation, summary);
+        if (mode == DialogueMode.CHARACTER) {
+            return new AuthorizedPromptContext.CharacterContext(
+                    session.getStoryVersion().getGameInstructionsMarkdown(),
+                    session.getStoryVersion().getPublicFactsMarkdown(), persona, facts, events,
+                    evidenceEntry(character.getPriorStatementEvidence()), currentEvidence, previousEvidence,
+                    memory, recent
+            );
+        }
+        return new AuthorizedPromptContext.CaseAssistantContext(
                 session.getStoryVersion().getGameInstructionsMarkdown(),
-                session.getStoryVersion().getPublicFactsMarkdown(),
-                new AuthorizedPromptContext.Persona(
-                        character.getName(), character.getPromptMarkdown(), character.getPersonality(),
-                        character.getHiddenBackground(), character.getTimelineMarkdown()
-                ),
-                authorizedFacts(session, character, mode, disclosure.revealableFactKeys()),
-                authorizedEvents(session, character, mode, disclosure.revealableEventKeys()),
-                mode == DialogueMode.CHARACTER ? evidenceEntry(character.getPriorStatementEvidence()) : null,
-                presentation.currentEvidence() == null
-                        ? List.of()
-                        : List.of(evidenceEntry(presentation.currentEvidence())),
-                presentation.previouslyPresentedEvidence().stream().map(this::evidenceEntry).toList(),
-                mode == DialogueMode.CASE_ASSISTANT
-                        ? authorizedEvidence(
-                                session, retrievedEvidenceKeys,
-                                presentation.allPresentedEvidence().stream().map(Evidence::getKey).collect(
-                                        java.util.stream.Collectors.toSet()
-                                )
+                session.getStoryVersion().getPublicFactsMarkdown(), persona, facts, events,
+                currentEvidence, previousEvidence,
+                authorizedEvidence(
+                        session, retrievedEvidenceKeys,
+                        presentation.allPresentedEvidence().stream().map(Evidence::getKey).collect(
+                                java.util.stream.Collectors.toSet()
                         )
-                        : List.of(),
-                mode == DialogueMode.CASE_ASSISTANT
-                        ? interviewExcerpts(session, conversation)
-                        : List.of(),
-                summary == null ? Map.of() : summary.getSummary(),
-                recentMessages(conversation, summary)
+                ),
+                interviewExcerpts,
+                memory,
+                recent
         );
     }
 
@@ -234,26 +244,14 @@ public class PromptContextAssembler {
 
     private AuthorizedPromptContext.EvidenceEntry evidenceEntry(Evidence evidence) {
         return evidence == null ? null : new AuthorizedPromptContext.EvidenceEntry(
-                evidence.getKey(), evidence.getTitle(), evidence.getDescription(), evidence.getContentMarkdown()
+                evidence.getKey(), evidence.getTitle(), evidence.getDescription(),
+                truncate(evidence.getContentMarkdown(), EVIDENCE_CONTENT_LIMIT)
         );
     }
 
-    private List<String> interviewExcerpts(GameSession session, Conversation activeConversation) {
-        List<String> result = new ArrayList<>();
-        for (Conversation conversation : conversationRepository
-                .findAllByGameSession_IdOrderByStartedAtAsc(session.getId())) {
-            if (conversation.getId().equals(activeConversation.getId())) continue;
-            List<Message> messages = messageRepository
-                    .findAllByConversation_IdOrderByCreatedAtAsc(conversation.getId());
-            int start = Math.max(0, messages.size() - 8);
-            messages.subList(start, messages.size()).stream()
-                    .filter(message -> !"SYSTEM".equals(message.getRole()))
-                    .map(message -> conversation.getCharacter().getName() + " / "
-                            + message.getRole() + ": " + message.getContent())
-                    .forEach(result::add);
-            if (result.size() >= 24) break;
-        }
-        return List.copyOf(result.subList(0, Math.min(result.size(), 24)));
+    private String truncate(String value, int limit) {
+        if (value == null || value.length() <= limit) return value;
+        return value.substring(0, limit) + "\n[record truncated to fit the dialogue context]";
     }
 
     private List<LlmMessage> recentMessages(Conversation conversation, ConversationSummary summary) {
@@ -267,7 +265,10 @@ public class PromptContextAssembler {
                 if (covered.equals(all.get(index).getId())) start = index + 1;
             }
         }
-        return all.subList(Math.max(start, all.size() - RECENT_MESSAGE_LIMIT), all.size()).stream()
+        int firstMessage = covered == null
+                ? Math.max(0, all.size() - RECENT_MESSAGE_LIMIT)
+                : start;
+        return all.subList(firstMessage, all.size()).stream()
                 .filter(message -> !"SYSTEM".equals(message.getRole()))
                 .map(message -> new LlmMessage(
                         "PLAYER".equals(message.getRole()) ? "user" : "assistant",

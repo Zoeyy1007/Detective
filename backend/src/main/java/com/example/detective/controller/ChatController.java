@@ -3,6 +3,7 @@ package com.example.detective.controller;
 import com.example.detective.dto.ChatMessageRequest;
 import com.example.detective.dto.ChatResponse;
 import com.example.detective.dto.ConversationResponse;
+import com.example.detective.dto.DialogueTurnStatusResponse;
 import com.example.detective.dto.ImportConversationsRequest;
 import com.example.detective.service.ChatService;
 import com.example.detective.security.AuthenticatedUser;
@@ -34,7 +35,7 @@ public class ChatController {
             @Valid @RequestBody ChatMessageRequest request
     ) {
         return chatService.send(
-                gameId, characterId, request.message(), request.presentedEvidenceKey(), user.id()
+                gameId, characterId, request.message(), request.presentedEvidenceKey(), request.clientTurnId(), user.id()
         );
     }
 
@@ -45,6 +46,15 @@ public class ChatController {
             @AuthenticationPrincipal AuthenticatedUser user
     ) {
         return chatService.getConversation(gameId, characterId, user.id());
+    }
+
+    @GetMapping("/turns/{clientTurnId}")
+    public DialogueTurnStatusResponse getTurnStatus(
+            @PathVariable UUID gameId,
+            @PathVariable UUID clientTurnId,
+            @AuthenticationPrincipal AuthenticatedUser user
+    ) {
+        return chatService.getTurnStatus(gameId, clientTurnId, user.id());
     }
 
     @GetMapping("/conversations")

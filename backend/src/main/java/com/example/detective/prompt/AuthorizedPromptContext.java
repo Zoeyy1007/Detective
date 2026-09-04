@@ -1,40 +1,93 @@
 package com.example.detective.prompt;
 
 import com.example.detective.llm.LlmMessage;
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.UUID;
 
-public record AuthorizedPromptContext(
-        DialogueMode mode,
-        String storyInstructions,
-        String publicFacts,
-        Persona persona,
-        List<FactEntry> facts,
-        List<EventEntry> events,
-        EvidenceEntry priorStatement,
-        List<EvidenceEntry> presentedEvidence,
-        List<EvidenceEntry> previouslyPresentedEvidence,
-        List<EvidenceEntry> retrievedEvidence,
-        List<String> interviewExcerpts,
-        Map<String, Object> conversationSummary,
-        List<LlmMessage> recentMessages
-) {
-    public AuthorizedPromptContext {
-        storyInstructions = text(storyInstructions);
-        publicFacts = text(publicFacts);
-        facts = List.copyOf(facts);
-        events = List.copyOf(events);
-        presentedEvidence = List.copyOf(presentedEvidence);
-        previouslyPresentedEvidence = List.copyOf(previouslyPresentedEvidence);
-        retrievedEvidence = List.copyOf(retrievedEvidence);
-        interviewExcerpts = List.copyOf(interviewExcerpts);
-        conversationSummary = Collections.unmodifiableMap(new LinkedHashMap<>(conversationSummary));
-        recentMessages = List.copyOf(recentMessages);
+public sealed interface AuthorizedPromptContext
+        permits AuthorizedPromptContext.CharacterContext, AuthorizedPromptContext.CaseAssistantContext {
+    DialogueMode mode();
+
+    String storyInstructions();
+
+    String publicFacts();
+
+    Persona persona();
+
+    List<FactEntry> facts();
+
+    List<EventEntry> events();
+
+    List<EvidenceEntry> presentedEvidence();
+
+    List<EvidenceEntry> previouslyPresentedEvidence();
+
+    ConversationMemory conversationMemory();
+
+    List<LlmMessage> recentMessages();
+
+    record CharacterContext(
+            String storyInstructions,
+            String publicFacts,
+            Persona persona,
+            List<FactEntry> facts,
+            List<EventEntry> events,
+            EvidenceEntry priorStatement,
+            List<EvidenceEntry> presentedEvidence,
+            List<EvidenceEntry> previouslyPresentedEvidence,
+            ConversationMemory conversationMemory,
+            List<LlmMessage> recentMessages
+    ) implements AuthorizedPromptContext {
+        public CharacterContext {
+            storyInstructions = text(storyInstructions);
+            publicFacts = text(publicFacts);
+            facts = List.copyOf(facts);
+            events = List.copyOf(events);
+            presentedEvidence = List.copyOf(presentedEvidence);
+            previouslyPresentedEvidence = List.copyOf(previouslyPresentedEvidence);
+            conversationMemory = conversationMemory == null ? ConversationMemory.empty() : conversationMemory;
+            recentMessages = List.copyOf(recentMessages);
+        }
+
+        @Override
+        public DialogueMode mode() {
+            return DialogueMode.CHARACTER;
+        }
     }
 
-    public record Persona(
+    record CaseAssistantContext(
+            String storyInstructions,
+            String publicFacts,
+            Persona persona,
+            List<FactEntry> facts,
+            List<EventEntry> events,
+            List<EvidenceEntry> presentedEvidence,
+            List<EvidenceEntry> previouslyPresentedEvidence,
+            List<EvidenceEntry> retrievedEvidence,
+            List<InterviewExcerpt> interviewExcerpts,
+            ConversationMemory conversationMemory,
+            List<LlmMessage> recentMessages
+    ) implements AuthorizedPromptContext {
+        public CaseAssistantContext {
+            storyInstructions = text(storyInstructions);
+            publicFacts = text(publicFacts);
+            facts = List.copyOf(facts);
+            events = List.copyOf(events);
+            presentedEvidence = List.copyOf(presentedEvidence);
+            previouslyPresentedEvidence = List.copyOf(previouslyPresentedEvidence);
+            retrievedEvidence = List.copyOf(retrievedEvidence);
+            interviewExcerpts = List.copyOf(interviewExcerpts);
+            conversationMemory = conversationMemory == null ? ConversationMemory.empty() : conversationMemory;
+            recentMessages = List.copyOf(recentMessages);
+        }
+
+        @Override
+        public DialogueMode mode() {
+            return DialogueMode.CASE_ASSISTANT;
+        }
+    }
+
+    record Persona(
             String name,
             String role,
             String personality,
@@ -50,7 +103,7 @@ public record AuthorizedPromptContext(
         }
     }
 
-    public record FactEntry(
+    record FactEntry(
             String key,
             String statement,
             String description,
@@ -65,13 +118,13 @@ public record AuthorizedPromptContext(
         }
     }
 
-    public enum FactScope {
+    enum FactScope {
         PUBLIC,
         PERSONAL,
         DISCOVERED
     }
 
-    public record EventEntry(
+    record EventEntry(
             String key,
             String displayTime,
             String title,
@@ -89,17 +142,32 @@ public record AuthorizedPromptContext(
         }
     }
 
-    public enum EventScope {
+    enum EventScope {
         PUBLIC,
         PERSONAL,
         DISCOVERED
     }
 
-    public record EvidenceEntry(String key, String title, String description, String content) {
+    record EvidenceEntry(String key, String title, String description, String content) {
         public EvidenceEntry {
             key = text(key);
             title = text(title);
             description = text(description);
+            content = text(content);
+        }
+    }
+
+    record InterviewExcerpt(
+            String characterKey,
+            String characterName,
+            UUID messageId,
+            String sourceType,
+            String content
+    ) {
+        public InterviewExcerpt {
+            characterKey = text(characterKey);
+            characterName = text(characterName);
+            sourceType = text(sourceType);
             content = text(content);
         }
     }

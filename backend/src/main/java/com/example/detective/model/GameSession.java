@@ -2,10 +2,13 @@ package com.example.detective.model;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -25,8 +28,9 @@ public class GameSession extends BaseEntity {
     @JoinColumn(name = "player_user_id", nullable = false)
     private UserAccount player;
 
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 24)
-    private String status = "ACTIVE";
+    private GameSessionStatus status = GameSessionStatus.ACTIVE;
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "state_json", nullable = false, columnDefinition = "jsonb")
@@ -38,13 +42,20 @@ public class GameSession extends BaseEntity {
     @Column(name = "completed_at")
     private Instant completedAt;
 
+    @Column(name = "context_revision", nullable = false)
+    private long contextRevision;
+
+    @Version
+    @Column(name = "session_version", nullable = false)
+    private long sessionVersion;
+
     protected GameSession() {
     }
 
     public GameSession(StoryVersion storyVersion, UserAccount player) {
         this.storyVersion = storyVersion;
         this.player = player;
-        this.status = "ACTIVE";
+        this.status = GameSessionStatus.ACTIVE;
         this.startedAt = Instant.now();
         this.state.put("archiveUnlocked", false);
     }
@@ -58,7 +69,7 @@ public class GameSession extends BaseEntity {
     }
 
     public String getStatus() {
-        return status;
+        return status.name();
     }
 
     public Map<String, Object> getState() {
@@ -73,8 +84,28 @@ public class GameSession extends BaseEntity {
         return completedAt;
     }
 
+    public long getContextRevision() {
+        return contextRevision;
+    }
+
+    public long getSessionVersion() {
+        return sessionVersion;
+    }
+
+    public void advanceContextRevision() {
+        contextRevision++;
+    }
+
     public boolean isSolved() {
-        return "SOLVED".equals(status);
+        return status == GameSessionStatus.SOLVED;
+    }
+
+    public boolean isActive() {
+        return status == GameSessionStatus.ACTIVE;
+    }
+
+    public boolean isAbandoned() {
+        return status == GameSessionStatus.ABANDONED;
     }
 
     public boolean isArchiveUnlocked() {
@@ -82,10 +113,10 @@ public class GameSession extends BaseEntity {
     }
 
     public void markSolved(Instant completedAt) {
-        if (!isSolved()) {
-            this.status = "SOLVED";
-            this.completedAt = completedAt;
-        }
+        if (isSolved()) return;
+        requireActive("solve");
+        this.status = GameSessionStatus.SOLVED;
+        this.completedAt = completedAt;
     }
 
     public void unlockArchive() {
@@ -122,11 +153,17 @@ public class GameSession extends BaseEntity {
     }
 
     public boolean abandon(Instant completedAt) {
-        if (!"ACTIVE".equals(status)) {
-            return false;
-        }
-        this.status = "ABANDONED";
+        if (!isActive()) return false;
+        this.status = GameSessionStatus.ABANDONED;
         this.completedAt = completedAt;
         return true;
+    }
+
+    private void requireActive(String operation) {
+        if (!isActive()) {
+            throw new IllegalStateException(
+                    "Cannot " + operation + " a game session in status " + status + "."
+            );
+        }
     }
 }

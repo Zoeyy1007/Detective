@@ -14,13 +14,13 @@ import com.example.detective.model.EventCharacterKnowledge;
 import com.example.detective.model.Fact;
 import com.example.detective.model.GameSession;
 import com.example.detective.model.Message;
+import com.example.detective.model.ConversationSummary;
 import com.example.detective.model.SessionEvent;
 import com.example.detective.model.SessionEvidence;
 import com.example.detective.model.SessionFact;
 import com.example.detective.model.StoryVersion;
 import com.example.detective.model.TimelineEvent;
 import com.example.detective.repository.CharacterFactRepository;
-import com.example.detective.repository.ConversationRepository;
 import com.example.detective.repository.ConversationSummaryRepository;
 import com.example.detective.repository.EventCharacterKnowledgeRepository;
 import com.example.detective.repository.FactRepository;
@@ -46,7 +46,6 @@ class PromptContextAssemblerTest {
     private final SessionEventRepository sessionEvents = mock(SessionEventRepository.class);
     private final SessionEvidenceRepository sessionEvidence = mock(SessionEvidenceRepository.class);
     private final SessionFactRepository sessionFacts = mock(SessionFactRepository.class);
-    private final ConversationRepository conversations = mock(ConversationRepository.class);
     private final MessageRepository messages = mock(MessageRepository.class);
     private final ConversationSummaryRepository summaries = mock(ConversationSummaryRepository.class);
 
@@ -56,7 +55,7 @@ class PromptContextAssemblerTest {
     void setUp() {
         assembler = new PromptContextAssembler(
                 characterFacts, facts, events, eventKnowledge, sessionEvents, sessionEvidence,
-                sessionFacts, conversations, messages, summaries
+                sessionFacts, messages, summaries
         );
     }
 
@@ -102,8 +101,9 @@ class PromptContextAssemblerTest {
         when(sessionEvidence.findAllByGameSession_IdOrderByDiscoveredAtAsc(fixture.sessionId))
                 .thenReturn(List.of(lockedLink));
 
-        AuthorizedPromptContext context = assembler.assemble(
+        AuthorizedPromptContext.CharacterContext context = (AuthorizedPromptContext.CharacterContext) assembler.assemble(
                 fixture.session, fixture.character, fixture.conversation, List.of("locked-record"),
+                List.of(),
                 presentation(null, List.of()), decision(Set.of())
         );
 
@@ -116,8 +116,6 @@ class PromptContextAssemblerTest {
         assertThat(context.priorStatement().key()).isEqualTo("own-statement");
         assertThat(context.presentedEvidence()).isEmpty();
         assertThat(context.previouslyPresentedEvidence()).isEmpty();
-        assertThat(context.retrievedEvidence()).isEmpty();
-        assertThat(context.interviewExcerpts()).isEmpty();
         verify(fixture.session.getStoryVersion(), never()).getResearchNotesMarkdown();
         verify(fixture.session.getStoryVersion(), never()).getSolution();
     }
@@ -143,15 +141,10 @@ class PromptContextAssemblerTest {
         SessionEvidence unlockedLink = mock(SessionEvidence.class);
         when(unlockedLink.getEvidence()).thenReturn(unlocked);
 
-        Conversation witnessConversation = mock(Conversation.class);
-        DetectiveCharacter witness = mock(DetectiveCharacter.class);
-        UUID witnessConversationId = UUID.randomUUID();
-        when(witnessConversation.getId()).thenReturn(witnessConversationId);
-        when(witnessConversation.getCharacter()).thenReturn(witness);
-        when(witness.getName()).thenReturn("Witness Name");
-        Message witnessMessage = mock(Message.class);
-        when(witnessMessage.getRole()).thenReturn("CHARACTER");
-        when(witnessMessage.getContent()).thenReturn("Interview statement");
+        UUID witnessMessageId = UUID.randomUUID();
+        AuthorizedPromptContext.InterviewExcerpt witnessExcerpt = new AuthorizedPromptContext.InterviewExcerpt(
+                "witness", "Witness Name", witnessMessageId, "WITNESS_TESTIMONY", "Interview statement"
+        );
 
         when(facts.findAllByStoryVersion_IdOrderBySortOrderAsc(fixture.storyId))
                 .thenReturn(List.of(publicFact, lockedFact, discoveredFact));
@@ -163,14 +156,11 @@ class PromptContextAssemblerTest {
                 .thenReturn(List.of(discovery));
         when(sessionEvidence.findAllByGameSession_IdOrderByDiscoveredAtAsc(fixture.sessionId))
                 .thenReturn(List.of(unlockedLink));
-        when(conversations.findAllByGameSession_IdOrderByStartedAtAsc(fixture.sessionId))
-                .thenReturn(List.of(fixture.conversation, witnessConversation));
-        when(messages.findAllByConversation_IdOrderByCreatedAtAsc(witnessConversationId))
-                .thenReturn(List.of(witnessMessage));
-
-        AuthorizedPromptContext context = assembler.assemble(
+        AuthorizedPromptContext.CaseAssistantContext context =
+                (AuthorizedPromptContext.CaseAssistantContext) assembler.assemble(
                 fixture.session, fixture.character, fixture.conversation,
                 List.of("unlocked-record", locked.getKey()),
+                List.of(witnessExcerpt),
                 presentation(null, List.of()), decision(Set.of())
         );
 
@@ -181,8 +171,7 @@ class PromptContextAssemblerTest {
                 .containsExactly("public-event", "discovered-event");
         assertThat(context.retrievedEvidence()).extracting(AuthorizedPromptContext.EvidenceEntry::key)
                 .containsExactly("unlocked-record");
-        assertThat(context.interviewExcerpts()).containsExactly("Witness Name / CHARACTER: Interview statement");
-        assertThat(context.priorStatement()).isNull();
+        assertThat(context.interviewExcerpts()).containsExactly(witnessExcerpt);
     }
 
     @Test
@@ -204,8 +193,9 @@ class PromptContextAssemblerTest {
         when(events.findAllByStoryVersion_Id(fixture.storyId)).thenReturn(List.of(conditionalEvent));
         when(eventKnowledge.findAllByCharacter_Id(fixture.characterId)).thenReturn(List.of(eventLink));
 
-        AuthorizedPromptContext context = assembler.assemble(
+        AuthorizedPromptContext.CharacterContext context = (AuthorizedPromptContext.CharacterContext) assembler.assemble(
                 fixture.session, fixture.character, fixture.conversation, List.of(),
+                List.of(),
                 presentation(presented, List.of(previouslyPresented)),
                 decision(Set.of("conditional-fact"), Set.of("conditional-event"))
         );
@@ -220,6 +210,35 @@ class PromptContextAssemblerTest {
         assertThat(context.events()).singleElement()
                 .extracting(AuthorizedPromptContext.EventEntry::concealed)
                 .isEqualTo(false);
+    }
+
+    @Test
+    void keepsEveryMessageNotYetCoveredByTheLatestMemory() {
+        Fixture fixture = fixture("witness", "WITNESS");
+        List<Message> history = new java.util.ArrayList<>();
+        for (int index = 0; index < 15; index++) {
+            Message message = mock(Message.class);
+            when(message.getId()).thenReturn(UUID.randomUUID());
+            when(message.getRole()).thenReturn(index % 2 == 0 ? "PLAYER" : "CHARACTER");
+            when(message.getContent()).thenReturn("message-" + index);
+            history.add(message);
+        }
+        ConversationSummary summary = mock(ConversationSummary.class);
+        when(summary.getCoveredThroughMessage()).thenReturn(history.getFirst());
+        when(summary.getSummary()).thenReturn(Map.of("schemaVersion", 1));
+        when(summaries.findFirstByConversation_IdOrderByCreatedAtDesc(fixture.conversation.getId()))
+                .thenReturn(Optional.of(summary));
+        when(messages.findAllByConversation_IdOrderByCreatedAtAsc(fixture.conversation.getId()))
+                .thenReturn(history);
+
+        AuthorizedPromptContext.CharacterContext context =
+                (AuthorizedPromptContext.CharacterContext) assembler.assemble(
+                        fixture.session, fixture.character, fixture.conversation, List.of(), List.of(),
+                        presentation(null, List.of()), decision(Set.of())
+                );
+
+        assertThat(context.recentMessages()).hasSize(14);
+        assertThat(context.recentMessages().getFirst().content()).isEqualTo("message-1");
     }
 
     private Fixture fixture(String characterKey, String characterType) {

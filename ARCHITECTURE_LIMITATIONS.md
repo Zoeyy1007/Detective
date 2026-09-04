@@ -1,6 +1,6 @@
 # Architecture Limitations and Performance Notes
 
-This document reflects design phases 1–6 as of August 27, 2026.
+This document reflects design phases 1–6 as of September 4, 2026.
 
 ## Authority boundaries
 
@@ -10,7 +10,7 @@ The creator never edits a published version. It creates a new draft, validates t
 
 ## Security
 
-Authentication and ownership are not implemented. A game UUID currently acts as a bearer identifier, and creator routes are unauthenticated. CORS is browser policy, not access control. Add authenticated player ownership and creator roles before exposing the APIs publicly.
+Database-backed bearer authentication and player/creator ownership checks are implemented. CORS remains browser policy rather than an authorization mechanism, and production deployments still need secure cookie/token handling, TLS, rate limits, and operational secret rotation.
 
 Model credentials now live only in the Java runtime configuration. The ignored legacy `frontend/player/.env` may still contain stale developer values, but no player code reads LLM variables; remove or rotate stale keys during environment cleanup.
 
@@ -19,7 +19,11 @@ Model credentials now live only in the Java runtime configuration. The ignored l
 - Model responses are non-streaming.
 - Provider calls have connect/request timeouts but no retry or circuit-breaker policy.
 - The Case Assistant uses lexical evidence selection and bounded witness exchanges; embeddings are intentionally not added.
-- Conversation summaries are deterministic bounded digests in the first implementation; game facts remain separate so compaction cannot erase state.
+- Conversation summaries use bounded, source-aware memory entries for player messages, speaker statements, open questions, and discussed topics. Player messages remain unverified, and game facts remain separate so compaction cannot erase or create game state; legacy deterministic digests remain readable during migration.
+- One dialogue turn may be pending per game. Pending attempts are leased rather than queued; another request receives a conflict and the browser retries with the same client turn UUID. Expired attempts can be retried with a new server attempt UUID.
+- Game context revisions advance only for prompt-relevant state or conversation changes. Audit-only events do not invalidate an in-flight response.
+- Structured response bookkeeping is fail-closed for unauthorized fact/source identifiers. Natural-language correctness still depends on prompt isolation and model behavior and cannot be mechanically guaranteed.
+- Retrieval is lexical and size-bounded. Oversized aggregate prompts are rejected rather than silently dropping security policy sections.
 - Browser transcript caches are last-writer-wins across tabs, though the server transcript remains authoritative after reload.
 
 ## Rule engine

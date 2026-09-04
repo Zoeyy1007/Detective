@@ -96,7 +96,8 @@ public class OpenAiLlmClient implements LlmClient {
                     payload.path("model").asText(model),
                     promptTokens,
                     completionTokens,
-                    usage.path("total_tokens").asInt(promptTokens + completionTokens)
+                    usage.path("total_tokens").asInt(promptTokens + completionTokens),
+                    payload.path("id").asText(null)
             );
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();

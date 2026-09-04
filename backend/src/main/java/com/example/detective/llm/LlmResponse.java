@@ -8,6 +8,7 @@ public record LlmResponse(
         String model,
         int promptTokens,
         int completionTokens,
-        int totalTokens
+        int totalTokens,
+        String responseId
 ) {
 }

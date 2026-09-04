@@ -3,7 +3,7 @@
 import { CSSProperties, FormEvent, KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { addUsageMetrics, freshUsageMetrics, type ProviderUsage, type UsageMetrics } from "../../lib/chat-memory";
-import { applyGameCommand, createGame, GameApiError, getAuthToken, getConversations, getDiscoveredEvidence, getGame, importConversations, type Conversation, type GameState } from "../../lib/game-api";
+import { applyGameCommand, createGame, GameApiError, getAuthToken, getConversations, getDialogueTurnStatus, getDiscoveredEvidence, getGame, importConversations, type Conversation, type GameState } from "../../lib/game-api";
 import { defaultStoryId, getStory, initialEvidenceFor, isStoryId, type Role, type RoleId, type Story, type StoryId } from "../../lib/game-data";
 import { MAX_TELEMETRY_EVENTS, summarizeTelemetry, type ServerRequestTelemetry, type TelemetryEvent } from "../../lib/telemetry";
 import { EvidencePicker } from "./evidence-picker";
@@ -18,6 +18,13 @@ type Message = {
 };
 type Conversations = Record<string, Message[]>;
 type RecentTab = { kind: "role" | "evidence"; id: string };
+type PendingTurn = {
+  clientTurnId: string;
+  gameId: string;
+  roleId: RoleId;
+  message: string;
+  presentedEvidenceKey: string | null;
+};
 const ACTIVE_STORY_KEY = "detective-active-story";
 const LEGACY_STORY_ONE_KEY = "greywick-case-gr01";
 const saveKey = (storyId: StoryId) => `detective-save-${storyId}`;
@@ -37,7 +44,8 @@ const DEFAULT_NOTE = `# Investigator's Note
 
 Write freely here. This note supports **Markdown**.`;
 
-const makeId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const makeId = () => crypto.randomUUID();
+const monotonicMilliseconds = () => performance.now();
 const now = () => new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit" }).format(new Date());
 
 function freshConversations(story: Story): Conversations {
@@ -58,6 +66,7 @@ type SavedCase = Partial<{
   earlySolveReleased: number;
   achievementDismissed: boolean;
   usageMetrics: UsageMetrics;
+  pendingTurn: PendingTurn | null;
 }>;
 
 function parseSave(value: string | null): SavedCase | null {
@@ -165,6 +174,7 @@ export default function Home() {
   const [metricsOpen, setMetricsOpen] = useState(false);
   const messagesEnd = useRef<HTMLDivElement>(null);
   const workbench = useRef<HTMLElement>(null);
+  const [pendingTurn, setPendingTurn] = useState<PendingTurn | null>(null);
 
   const story = getStory(selectedStoryId);
   const roles = story.roles;
@@ -237,6 +247,10 @@ export default function Home() {
           if (typeof state.filePaneWidth === "number" && Number.isFinite(state.filePaneWidth)) setFilePaneWidth(Math.max(280, state.filePaneWidth));
           setEarlySolveReleased(typeof state.earlySolveReleased === "number" ? state.earlySolveReleased : 0);
           setAchievementDismissed(Boolean(state.achievementDismissed));
+          if (state.pendingTurn?.clientTurnId && state.pendingTurn.message) {
+            setPendingTurn(state.pendingTurn);
+            if (!currentState?.draft) setDraft(state.pendingTurn.message);
+          }
           const restoredUsage = preferUsageMetrics(currentState, legacyState);
           if (restoredUsage && typeof restoredUsage === "object") setUsageMetrics(restoredUsage);
         } catch { /* Start a clean local case if saved state is invalid. */ }
@@ -287,12 +301,30 @@ export default function Home() {
         })));
       }
       if (!cancelled) {
+        if (pendingTurn?.gameId === game.id) {
+          try {
+            const turn = await getDialogueTurnStatus(game.id, pendingTurn.clientTurnId);
+            if (turn.status === "COMPLETED") {
+              setPendingTurn(null);
+            } else if (turn.status === "FAILED") {
+              setDraft(pendingTurn.message);
+            } else {
+              setToast("Your previous question is still being processed.");
+            }
+          } catch (error) {
+            if (error instanceof GameApiError && error.status === 404) {
+              setPendingTurn(null);
+            } else {
+              setToast(`Turn status unavailable: ${error instanceof Error ? error.message : "Unknown error"}`);
+            }
+          }
+        }
         setGameId(game.id);
         setConversations(conversationsFromServer(story, persistedConversations));
       }
     })().catch((error) => setToast(`Archive locked: ${error instanceof Error ? error.message : "Game session could not be initialized."}`));
     return () => { cancelled = true; };
-  }, [hydrated, gameId, story, conversations, applyProgress]);
+  }, [hydrated, gameId, story, conversations, applyProgress, pendingTurn]);
 
   useEffect(() => {
     if (!hydrated || !gameId || !selectedRule || evidenceContents[selectedRule.id]) return;
@@ -307,7 +339,7 @@ export default function Home() {
   useEffect(() => {
     if (!hydrated) return;
     const save = () => localStorage.setItem(saveKey(story.id), JSON.stringify({
-      version: 6,
+      version: 7,
       storyId: story.id,
       savedAt: new Date().toISOString(),
       selectedRole,
@@ -322,6 +354,7 @@ export default function Home() {
       earlySolveReleased,
       achievementDismissed,
       usageMetrics,
+      pendingTurn,
     }));
     const saveWhenHidden = () => { if (document.visibilityState === "hidden") save(); };
     localStorage.setItem(ACTIVE_STORY_KEY, story.id);
@@ -332,7 +365,7 @@ export default function Home() {
       window.removeEventListener("beforeunload", save);
       document.removeEventListener("visibilitychange", saveWhenHidden);
     };
-  }, [hydrated, story.id, selectedRole, conversations, recents, selectedEvidence, activeView, draft, noteContent, noteMode, filePaneWidth, earlySolveReleased, achievementDismissed, usageMetrics]);
+  }, [hydrated, story.id, selectedRole, conversations, recents, selectedEvidence, activeView, draft, noteContent, noteMode, filePaneWidth, earlySolveReleased, achievementDismissed, usageMetrics, pendingTurn]);
 
   useEffect(() => {
     messagesEnd.current?.scrollIntoView({ behavior: "smooth" });
@@ -430,9 +463,17 @@ export default function Home() {
     roleId: RoleId,
   ) {
     const requestBody = JSON.stringify(payload);
-    const started = performance.now();
+    const started = monotonicMilliseconds();
     try {
-      const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: requestBody });
+      const token = getAuthToken();
+      const response = await fetch(path, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: requestBody,
+      });
       const responseText = await response.text();
       const data = JSON.parse(responseText) as T;
       const server = data.telemetry;
@@ -457,7 +498,7 @@ export default function Home() {
         summaryTokens: server?.summaryTokens,
         id: makeId(),
         recordedAt: new Date().toISOString(),
-        roundTripMs: performance.now() - started,
+        roundTripMs: monotonicMilliseconds() - started,
         responseBytes: new TextEncoder().encode(responseText).byteLength,
         success: response.ok,
         usage,
@@ -484,7 +525,7 @@ export default function Home() {
         retrievedSourceCount: 0,
         id: makeId(),
         recordedAt: new Date().toISOString(),
-        roundTripMs: performance.now() - started,
+        roundTripMs: monotonicMilliseconds() - started,
         responseBytes: 0,
         success: false,
         usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, cacheHitTokens: 0, cacheMissTokens: 0 },
@@ -518,6 +559,15 @@ export default function Home() {
 
     const roleId = selectedRole;
     const presentedEvidenceKey = selectedPresentationKey;
+    const retry = pendingTurn;
+    const clientTurnId = retry
+      && retry.gameId === gameId
+      && retry.roleId === roleId
+      && retry.message === message
+      && retry.presentedEvidenceKey === presentedEvidenceKey
+      ? retry.clientTurnId
+      : crypto.randomUUID();
+    setPendingTurn({ clientTurnId, gameId, roleId, message, presentedEvidenceKey });
     const presentedEvidenceTitle = presentedEvidenceKey
       ? evidenceRules.find((item) => item.id === presentedEvidenceKey)?.title || presentedEvidenceKey
       : undefined;
@@ -533,6 +583,7 @@ export default function Home() {
       const { response, data } = await measuredPost<Partial<GameState> & {
         reply?: string;
         error?: string;
+        code?: string;
         demo?: boolean;
         solved?: boolean;
         usage?: ProviderUsage;
@@ -545,11 +596,20 @@ export default function Home() {
           message,
           gameId,
           presentedEvidenceKey,
+          clientTurnId,
         },
         "chat",
         roleId,
       );
-      if (!response.ok || !data.reply) throw new Error(data.error || "No response received.");
+      if (!response.ok || !data.reply) {
+        const retryMessage = data.code === "STALE_CONTEXT"
+          ? "The case changed while the reply was being generated. Your question was saved; send it again to retry."
+          : data.code === "TURN_IN_FLIGHT" || data.code === "GAME_TURN_IN_FLIGHT"
+            ? "That question is still being processed. Wait a moment, then retry."
+            : data.error || "No response received.";
+        throw new Error(retryMessage);
+      }
+      setPendingTurn(null);
       setSelectedPresentationKey(null);
       setDemoMode(Boolean(data.demo));
       const agentMessage: Message = { id: makeId(), sender: "agent", text: data.reply, time: now() };
@@ -588,6 +648,7 @@ export default function Home() {
       return;
     }
     setConversations(freshConversations(story));
+    setPendingTurn(null);
     setSelectedRole(story.initialRoleId);
     setSelectedEvidence(null);
     setSelectedPresentationKey(null);

@@ -9,6 +9,7 @@ Java 21, Spring Boot, and PostgreSQL backend for the detective-game platform.
 - Transactional game sessions with pessimistic locking.
 - Java-owned model calls behind `LlmClient`, with an OpenAI Responses API implementation and data-driven demo fallback.
 - PostgreSQL conversations, messages, bounded recent context, and periodic summaries.
+- Durable dialogue turns with client idempotency, expiring processing attempts, and one pending turn per game.
 - Generic conditions for boolean, command, message, fact, evidence, event, status, and state checks.
 - Generic actions for evidence, facts, events, state, solution, and archive changes.
 - Draft-scoped creator APIs with immutable published snapshots and reference validation.
@@ -23,6 +24,9 @@ DB_USER=detective
 DB_PASSWORD=detective_dev
 OPENAI_API_KEY=
 OPENAI_MODEL=gpt-5.6-luna
+LLM_TURN_LEASE_SECONDS=120
+LLM_COMPACTION_THRESHOLD=16
+LLM_MESSAGES_TO_KEEP=8
 ```
 
 `LLM_API_KEY`, `LLM_MODEL`, and `LLM_BASE_URL` are supported aliases/overrides. Model credentials belong only in the backend environment.
@@ -39,9 +43,24 @@ POST /api/games/{gameId}/commands
 GET  /api/games/{gameId}/evidence
 GET  /api/games/{gameId}/conversations
 POST /api/games/{gameId}/conversations/import
+GET  /api/games/{gameId}/turns/{clientTurnId}
 GET  /api/games/{gameId}/characters/{characterId}/messages
 POST /api/games/{gameId}/characters/{characterId}/messages
 ```
+
+Message requests require a client-generated UUID in `clientTurnId`. The backend commits a `PENDING`
+turn before calling the model, then verifies the game context revision before completing it. Reusing
+the same client ID replays a completed response, reports an active attempt, or retries a failed/expired
+attempt. Only one turn may be pending in a game. `PENDING` attempts expire after
+`LLM_TURN_LEASE_SECONDS`; each retry receives a separate server attempt UUID so a late response cannot
+complete a newer attempt.
+
+The dialogue response schema rejects bookkeeping references to facts or sources outside the authorized
+prompt context. This validation protects persisted facts and citations; it cannot prove that every
+natural-language statement in a model reply is true. Evidence and interview excerpts are size-bounded,
+and aggregate prompts exceeding the fixed safety limit are rejected before a provider call.
+
+Game sessions currently treat `SOLVED` and `ABANDONED` as terminal for interviews.
 
 Direct game commands are limited to `OPEN_CHARACTER`, `UNLOCK_ARCHIVE`, and `ABANDON_GAME`. Interview messages must use the character-message endpoint; clients cannot directly submit a solved result.
 

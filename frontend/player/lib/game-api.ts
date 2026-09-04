@@ -67,6 +67,9 @@ export type Conversation = {
 };
 
 export type ChatResult = {
+  turnId: string;
+  clientTurnId: string;
+  replayed: boolean;
   reply: string;
   demo: boolean;
   solved: boolean;
@@ -77,13 +80,34 @@ export type ChatResult = {
   gameState: GameState;
 };
 
+export type DialogueTurnStatus = {
+  turnId: string;
+  clientTurnId: string;
+  status: "PENDING" | "COMPLETED" | "FAILED";
+  attemptCount: number;
+  failureCode?: string | null;
+  failureMessage?: string | null;
+  processingStartedAt: string;
+  completedAt?: string | null;
+  failedAt?: string | null;
+};
+
 export class GameApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+    readonly turnId?: string,
+  ) {
     super(message);
   }
 }
 
-const backendUrl = (process.env.NEXT_PUBLIC_BACKEND_API_URL || "http://localhost:8080").replace(/\/+$/, "");
+const backendUrl = (
+  process.env.BACKEND_API_URL
+  || process.env.NEXT_PUBLIC_BACKEND_API_URL
+  || "http://localhost:8080"
+).replace(/\/+$/, "");
 const tokenKey = "detective-auth-token";
 
 export type AuthUser = {
@@ -113,9 +137,28 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (response.status === 401) clearAuthToken();
   const text = await response.text();
-  const data = (text ? JSON.parse(text) : undefined) as T & { message?: string; error?: string };
+  let data: T & {
+    message?: string;
+    error?: string;
+    code?: string;
+    turnId?: string;
+  };
+  try {
+    data = (text ? JSON.parse(text) : {}) as typeof data;
+  } catch {
+    throw new GameApiError(
+      "The game service returned an invalid response.",
+      response.ok ? 502 : response.status,
+      "INVALID_UPSTREAM_RESPONSE",
+    );
+  }
   if (!response.ok) {
-    throw new GameApiError(data.message || data.error || `Game service returned HTTP ${response.status}.`, response.status);
+    throw new GameApiError(
+      data.message || data.error || `Game service returned HTTP ${response.status}.`,
+      response.status,
+      data.code,
+      data.turnId,
+    );
   }
   return data;
 }
@@ -165,6 +208,12 @@ export function getConversations(gameId: string) {
   return request<Conversation[]>(`/api/games/${encodeURIComponent(gameId)}/conversations`);
 }
 
+export function getDialogueTurnStatus(gameId: string, clientTurnId: string) {
+  return request<DialogueTurnStatus>(
+    `/api/games/${encodeURIComponent(gameId)}/turns/${encodeURIComponent(clientTurnId)}`,
+  );
+}
+
 export function importConversations(gameId: string, conversations: Array<{
   characterId: string;
   messages: Array<{ role: "user" | "assistant"; content: string }>;
@@ -179,10 +228,13 @@ export function sendCharacterMessage(
   gameId: string,
   characterId: string,
   message: string,
+  clientTurnId: string,
   presentedEvidenceKey?: string | null,
+  authorization?: string | null,
 ) {
   return request<ChatResult>(`/api/games/${encodeURIComponent(gameId)}/characters/${encodeURIComponent(characterId)}/messages`, {
     method: "POST",
-    body: JSON.stringify({ message, presentedEvidenceKey }),
+    headers: authorization ? { Authorization: authorization } : undefined,
+    body: JSON.stringify({ message, presentedEvidenceKey, clientTurnId }),
   });
 }
