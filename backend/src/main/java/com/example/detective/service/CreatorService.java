@@ -62,6 +62,10 @@ public class CreatorService {
     private static final Set<String> CHARACTER_TYPES = Set.of(
             "WITNESS", "SUSPECT", "VICTIM", "OTHER"
     );
+    private static final Set<String> REVEAL_CONDITION_TYPES = Set.of(
+            "ALWAYS", "EVIDENCE_PRESENTED", "EVIDENCE_DISCOVERED", "FACT_DISCOVERED",
+            "MESSAGE_CONTAINS_ANY"
+    );
 
     private final StoryRepository storyRepository;
     private final StoryVersionRepository versionRepository;
@@ -247,6 +251,19 @@ public class CreatorService {
             }
             requireReferences(item.knownFactKeys(), factKeys, "character " + item.key() + " known fact");
             requireReferences(item.revealableFactKeys(), factKeys, "character " + item.key() + " revealable fact");
+            Map<String, Map<String, Object>> revealConditions = factRevealConditions(item.factRevealConditions());
+            requireReferences(new ArrayList<>(revealConditions.keySet()), factKeys,
+                    "character " + item.key() + " fact reveal condition");
+            Set<String> revealable = new HashSet<>(safe(item.revealableFactKeys()));
+            revealConditions.forEach((factKey, condition) -> {
+                if (!revealable.contains(factKey)) {
+                    throw invalid("Character " + item.key() + " has a reveal condition for non-revealable fact "
+                            + factKey + ".");
+                }
+                validateRevealCondition(
+                        condition, "fact " + factKey + " for character " + item.key(), evidenceKeys, factKeys
+                );
+            });
             String priorStatementKey = text(item.priorStatementEvidenceKey());
             if (!priorStatementKey.isBlank() && !evidenceKeys.contains(priorStatementKey)) {
                 throw invalid("Character " + item.key() + " references unknown prior-statement evidence " + priorStatementKey);
@@ -279,7 +296,9 @@ public class CreatorService {
             if (Duration.between(start, end).toSeconds() < 60) {
                 throw invalid("Timeline event " + item.key() + " must last at least one minute.");
             }
-            validateEventKnowledge("timeline event " + item.key(), item.knowledge(), characterKeys);
+            validateEventKnowledge(
+                    "timeline event " + item.key(), item.knowledge(), characterKeys, evidenceKeys, factKeys
+            );
         });
         events.forEach(item -> {
             required(item.title(), "Event title");
@@ -289,7 +308,9 @@ public class CreatorService {
                 throw invalid("Event " + item.key() + " must include at least one related character.");
             }
             requireReferences(item.characterKeys(), characterKeys, "event " + item.key() + " related character");
-            validateEventKnowledge("event " + item.key(), item.knowledge(), characterKeys);
+            validateEventKnowledge(
+                    "event " + item.key(), item.knowledge(), characterKeys, evidenceKeys, factKeys
+            );
         });
         Set<Integer> stateNumbers = new HashSet<>();
         List<StateInput> roots = states.stream().filter(item -> text(item.parentKey()).isBlank()).toList();
@@ -432,7 +453,8 @@ public class CreatorService {
             FactInput item = facts.get(index);
             Fact fact = factRepository.save(new Fact(
                     version, required(item.key(), "Fact key"), item.title(), blankToNull(item.description()),
-                    "PUBLIC_KNOWLEDGE", false, index
+                    item.publiclyKnown() ? "PUBLIC_KNOWLEDGE" : "PRIVATE_KNOWLEDGE",
+                    !item.publiclyKnown(), index
             ));
             factsByKey.put(fact.getKey(), fact);
         }
@@ -479,10 +501,13 @@ public class CreatorService {
             }
             Set<String> revealable = new HashSet<>(safe(input.revealableFactKeys()));
             Set<String> known = new HashSet<>(safe(input.knownFactKeys()));
+            Map<String, Map<String, Object>> revealConditions = factRevealConditions(input.factRevealConditions());
             known.addAll(revealable);
             for (String factKey : known) {
                 characterFactRepository.save(new CharacterFact(
-                        charactersByKey.get(input.key()), factsByKey.get(factKey), "KNOWN", revealable.contains(factKey)
+                        charactersByKey.get(input.key()), factsByKey.get(factKey), "KNOWN",
+                        revealable.contains(factKey),
+                        normalizeRevealCondition(revealConditions.getOrDefault(factKey, Map.of()))
                 ));
             }
         }
@@ -578,6 +603,12 @@ public class CreatorService {
                     character.getDemoReply(), character.getSortOrder(),
                     links.stream().map(link -> link.getFact().getKey()).toList(),
                     links.stream().filter(CharacterFact::isMayReveal).map(link -> link.getFact().getKey()).toList(),
+                    links.stream().filter(CharacterFact::isMayReveal)
+                            .filter(link -> !link.getRevealCondition().isEmpty())
+                            .collect(Collectors.toMap(
+                                    link -> link.getFact().getKey(), CharacterFact::getRevealCondition,
+                                    (left, right) -> left, LinkedHashMap::new
+                            )),
                     character.getPriorStatementEvidence() == null
                             ? null : character.getPriorStatementEvidence().getKey()
             );
@@ -627,7 +658,7 @@ public class CreatorService {
                 ),
                 characterDocuments,
                 facts.stream().map(item -> new FactDocument(
-                        item.getId(), item.getKey(), item.getTitle(), item.getDescription(),
+                        item.getId(), item.getKey(), item.getTitle(), item.getDescription(), !item.isHidden(),
                         item.getRelatedCharacters().stream().map(DetectiveCharacter::getKey).sorted().toList()
                 )).toList(),
                 evidenceDocuments,
@@ -677,12 +708,15 @@ public class CreatorService {
                 value.publicDescription(), value.personality(),
                 value.hiddenBackground(), value.openingMessage(), value.promptMarkdown(), value.timelineMarkdown(),
                 value.demoReply(), value.sortOrder(), value.knownFactKeys(), value.revealableFactKeys(),
+                value.factRevealConditions(),
                 value.priorStatementEvidenceKey()
         );
     }
 
     private FactInput toInput(FactDocument value) {
-        return new FactInput(value.key(), value.title(), value.description(), value.relatedCharacterKeys());
+        return new FactInput(
+                value.key(), value.title(), value.description(), value.publiclyKnown(), value.relatedCharacterKeys()
+        );
     }
 
     private EvidenceInput toInput(EvidenceDocument value) {
@@ -697,7 +731,7 @@ public class CreatorService {
                 value.key(), value.title(), value.description(), value.locationLabel(), value.occurredAt(), value.endAt(),
                 value.displayTime(), value.sortOrder(), value.characterKeys(),
                 value.publiclyKnown(), value.knowledge().stream().map(item -> new EventKnowledgeInput(
-                        item.characterKey(), item.concealed(), item.coverStory()
+                        item.characterKey(), item.concealed(), item.coverStory(), item.revealCondition()
                 )).toList()
         );
     }
@@ -706,7 +740,7 @@ public class CreatorService {
         return new EventInput(
                 value.key(), value.date(), value.time(), value.title(), value.description(), value.sortOrder(),
                 value.characterKeys(), value.publiclyKnown(), value.knowledge().stream().map(item -> new EventKnowledgeInput(
-                        item.characterKey(), item.concealed(), item.coverStory()
+                        item.characterKey(), item.concealed(), item.coverStory(), item.revealCondition()
                 )).toList()
         );
     }
@@ -715,7 +749,8 @@ public class CreatorService {
         return eventKnowledgeRepository.findAllByEvent_Id(event.getId()).stream()
                 .sorted(Comparator.comparing(item -> item.getCharacter().getKey()))
                 .map(item -> new EventKnowledgeDocument(
-                        item.getCharacter().getKey(), item.isConcealed(), item.getCoverStory()
+                        item.getCharacter().getKey(), item.isConcealed(), item.getCoverStory(),
+                        item.getRevealCondition()
                 )).toList();
     }
 
@@ -777,7 +812,8 @@ public class CreatorService {
     private List<FactInput> withGeneratedFactKeys(List<FactInput> facts) {
         return facts.stream().map(item -> text(item.key()).isBlank()
                 ? new FactInput(
-                        "fact-" + UUID.randomUUID(), item.title(), item.description(), item.relatedCharacterKeys()
+                        "fact-" + UUID.randomUUID(), item.title(), item.description(), item.publiclyKnown(),
+                        item.relatedCharacterKeys()
                 )
                 : item
         ).toList();
@@ -810,7 +846,11 @@ public class CreatorService {
     }
 
     private void validateEventKnowledge(
-            String eventLabel, List<EventKnowledgeInput> knowledge, Set<String> characterKeys
+            String eventLabel,
+            List<EventKnowledgeInput> knowledge,
+            Set<String> characterKeys,
+            Set<String> evidenceKeys,
+            Set<String> factKeys
     ) {
         Set<String> knownBy = new HashSet<>();
         for (EventKnowledgeInput item : safe(knowledge)) {
@@ -823,6 +863,10 @@ public class CreatorService {
             }
             if (item.concealed()) {
                 required(item.coverStory(), "Cover story for " + characterKey + " in " + eventLabel);
+                validateRevealCondition(
+                        map(item.revealCondition()), eventLabel + " concealment for " + characterKey,
+                        evidenceKeys, factKeys
+                );
             }
         }
     }
@@ -834,9 +878,59 @@ public class CreatorService {
         for (EventKnowledgeInput item : safe(knowledge)) {
             eventKnowledgeRepository.save(new EventCharacterKnowledge(
                     event, charactersByKey.get(item.characterKey()), item.concealed(),
-                    item.concealed() ? blankToNull(item.coverStory()) : null
+                    item.concealed() ? blankToNull(item.coverStory()) : null,
+                    item.concealed() ? normalizeRevealCondition(map(item.revealCondition())) : Map.of()
             ));
         }
+    }
+
+    private void validateRevealCondition(
+            Map<String, Object> condition,
+            String label,
+            Set<String> evidenceKeys,
+            Set<String> factKeys
+    ) {
+        if (condition.isEmpty()) return;
+        String type = String.valueOf(condition.getOrDefault("type", "")).toUpperCase(Locale.ROOT);
+        if (!REVEAL_CONDITION_TYPES.contains(type) || !conditionEvaluator.isSupported(condition)) {
+            throw invalid("Unsupported or incomplete reveal condition for " + label + ".");
+        }
+        if ("EVIDENCE_PRESENTED".equals(type) || "EVIDENCE_DISCOVERED".equals(type)) {
+            String key = conditionReference(condition, "evidenceKey", "evidenceId", "key");
+            if (!evidenceKeys.contains(key)) {
+                throw invalid("Unknown evidence " + key + " in reveal condition for " + label + ".");
+            }
+        } else if ("FACT_DISCOVERED".equals(type)) {
+            String key = conditionReference(condition, "factKey", "factId", "key");
+            if (!factKeys.contains(key)) {
+                throw invalid("Unknown fact " + key + " in reveal condition for " + label + ".");
+            }
+        } else if ("MESSAGE_CONTAINS_ANY".equals(type)) {
+            Object keywords = condition.get("keywords");
+            if (!(keywords instanceof List<?> values)
+                    || values.stream().map(String::valueOf).noneMatch(value -> !value.isBlank())) {
+                throw invalid("At least one keyword is required in reveal condition for " + label + ".");
+            }
+        }
+    }
+
+    private Map<String, Object> normalizeRevealCondition(Map<String, Object> condition) {
+        if (condition.isEmpty()) return Map.of();
+        Map<String, Object> normalized = new LinkedHashMap<>(condition);
+        normalized.put("type", String.valueOf(condition.get("type")).trim().toUpperCase(Locale.ROOT));
+        if (normalized.get("keywords") instanceof List<?> values) {
+            normalized.put("keywords", values.stream()
+                    .map(String::valueOf).map(String::trim).filter(value -> !value.isBlank()).distinct().toList());
+        }
+        return normalized;
+    }
+
+    private String conditionReference(Map<String, Object> condition, String... keys) {
+        for (String key : keys) {
+            Object value = condition.get(key);
+            if (value != null && !String.valueOf(value).isBlank()) return String.valueOf(value).trim();
+        }
+        return "";
     }
 
     private Instant parseInstant(String value) {
@@ -884,6 +978,12 @@ public class CreatorService {
     }
 
     private Map<String, Object> map(Map<String, Object> value) {
+        return value == null ? Map.of() : value;
+    }
+
+    private Map<String, Map<String, Object>> factRevealConditions(
+            Map<String, Map<String, Object>> value
+    ) {
         return value == null ? Map.of() : value;
     }
 

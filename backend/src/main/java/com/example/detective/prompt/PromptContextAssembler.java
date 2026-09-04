@@ -22,6 +22,7 @@ import com.example.detective.repository.SessionEvidenceRepository;
 import com.example.detective.repository.SessionEventRepository;
 import com.example.detective.repository.SessionFactRepository;
 import com.example.detective.repository.TimelineEventRepository;
+import com.example.detective.service.PresentedEvidenceService;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -77,6 +78,7 @@ public class PromptContextAssembler {
             DetectiveCharacter character,
             Conversation conversation,
             List<String> retrievedEvidenceKeys,
+            PresentedEvidenceService.PresentationContext presentation,
             DisclosurePolicy.DisclosureDecision disclosure
     ) {
         DialogueMode mode = DialogueMode.forCharacter(character);
@@ -92,13 +94,16 @@ public class PromptContextAssembler {
                         character.getHiddenBackground(), character.getTimelineMarkdown()
                 ),
                 authorizedFacts(session, character, mode, disclosure.revealableFactKeys()),
-                authorizedEvents(session, character, mode),
+                authorizedEvents(session, character, mode, disclosure.revealableEventKeys()),
                 mode == DialogueMode.CHARACTER ? evidenceEntry(character.getPriorStatementEvidence()) : null,
-                disclosure.presentedEvidence().stream().map(this::evidenceEntry).toList(),
+                presentation.currentEvidence() == null
+                        ? List.of()
+                        : List.of(evidenceEntry(presentation.currentEvidence())),
+                presentation.previouslyPresentedEvidence().stream().map(this::evidenceEntry).toList(),
                 mode == DialogueMode.CASE_ASSISTANT
                         ? authorizedEvidence(
                                 session, retrievedEvidenceKeys,
-                                disclosure.presentedEvidence().stream().map(Evidence::getKey).collect(
+                                presentation.allPresentedEvidence().stream().map(Evidence::getKey).collect(
                                         java.util.stream.Collectors.toSet()
                                 )
                         )
@@ -155,7 +160,10 @@ public class PromptContextAssembler {
     }
 
     private List<AuthorizedPromptContext.EventEntry> authorizedEvents(
-            GameSession session, DetectiveCharacter character, DialogueMode mode
+            GameSession session,
+            DetectiveCharacter character,
+            DialogueMode mode,
+            Set<String> revealableEventKeys
     ) {
         Map<String, EventCharacterKnowledge> personalKnowledge = new LinkedHashMap<>();
         if (mode == DialogueMode.CHARACTER) {
@@ -182,7 +190,8 @@ public class PromptContextAssembler {
                     : AuthorizedPromptContext.EventScope.DISCOVERED;
             result.add(new AuthorizedPromptContext.EventEntry(
                     event.getKey(), eventDisplayTime(event), event.getTitle(), event.getDescription(), scope,
-                    knowledge != null && knowledge.isConcealed(),
+                    knowledge != null && knowledge.isConcealed()
+                            && !revealableEventKeys.contains(event.getKey()),
                     knowledge == null ? "" : knowledge.getCoverStory()
             ));
         }

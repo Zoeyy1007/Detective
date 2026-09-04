@@ -36,10 +36,23 @@ public class CharacterFact extends BaseEntity {
     }
 
     public CharacterFact(DetectiveCharacter character, Fact fact, String knowledgeLevel, boolean mayReveal) {
+        this(character, fact, knowledgeLevel, mayReveal, Map.of());
+    }
+
+    public CharacterFact(
+            DetectiveCharacter character,
+            Fact fact,
+            String knowledgeLevel,
+            boolean mayReveal,
+            Map<String, Object> revealCondition
+    ) {
         this.character = character;
         this.fact = fact;
         this.knowledgeLevel = knowledgeLevel;
         this.mayReveal = mayReveal;
+        this.revealCondition = revealCondition == null
+                ? new LinkedHashMap<>()
+                : new LinkedHashMap<>(revealCondition);
     }
 
     public DetectiveCharacter getCharacter() { return character; }

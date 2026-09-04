@@ -54,7 +54,8 @@ public final class CreatorDtos {
             UUID id, String key, String name, String initials, String type, String relationshipLabel, String publicDescription,
             String personality, String hiddenBackground, String openingMessage, String promptMarkdown,
             String timelineMarkdown, String demoReply, int sortOrder, List<String> knownFactKeys,
-            List<String> revealableFactKeys, String priorStatementEvidenceKey
+            List<String> revealableFactKeys, Map<String, Map<String, Object>> factRevealConditions,
+            String priorStatementEvidenceKey
     ) {
     }
 
@@ -62,16 +63,21 @@ public final class CreatorDtos {
             String key, String name, String initials, String type, String relationshipLabel, String publicDescription,
             String personality, String hiddenBackground, String openingMessage, String promptMarkdown,
             String timelineMarkdown, String demoReply, int sortOrder, List<String> knownFactKeys,
-            List<String> revealableFactKeys, String priorStatementEvidenceKey
+            List<String> revealableFactKeys, Map<String, Map<String, Object>> factRevealConditions,
+            String priorStatementEvidenceKey
     ) {
     }
 
     public record FactDocument(
-            UUID id, String key, String title, String description, List<String> relatedCharacterKeys
+            UUID id, String key, String title, String description, boolean publiclyKnown,
+            List<String> relatedCharacterKeys
     ) {
     }
 
-    public record FactInput(String key, String title, String description, List<String> relatedCharacterKeys) {
+    public record FactInput(
+            String key, String title, String description, boolean publiclyKnown,
+            List<String> relatedCharacterKeys
+    ) {
     }
 
     public record EvidenceDocument(
@@ -116,10 +122,14 @@ public final class CreatorDtos {
     ) {
     }
 
-    public record EventKnowledgeDocument(String characterKey, boolean concealed, String coverStory) {
+    public record EventKnowledgeDocument(
+            String characterKey, boolean concealed, String coverStory, Map<String, Object> revealCondition
+    ) {
     }
 
-    public record EventKnowledgeInput(String characterKey, boolean concealed, String coverStory) {
+    public record EventKnowledgeInput(
+            String characterKey, boolean concealed, String coverStory, Map<String, Object> revealCondition
+    ) {
     }
 
     public record StateDocument(

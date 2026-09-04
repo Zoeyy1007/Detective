@@ -8,6 +8,7 @@ public record ConversationMessageResponse(
         UUID id,
         String role,
         String content,
+        String presentedEvidenceKey,
         Map<String, Object> structuredResponse,
         String model,
         Integer promptTokens,

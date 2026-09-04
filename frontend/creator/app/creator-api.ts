@@ -15,10 +15,11 @@ export type CharacterDocument = {
   id?: string; key: string; name: string; initials: string; type: string; relationshipLabel: string | null; publicDescription: string;
   personality: string; hiddenBackground: string; openingMessage: string; promptMarkdown: string;
   timelineMarkdown: string; demoReply: string; sortOrder: number; knownFactKeys: string[]; revealableFactKeys: string[];
+  factRevealConditions: Record<string, RevealCondition>;
   priorStatementEvidenceKey: string | null;
 };
 export type FactDocument = {
-  id?: string; key: string; title: string; description: string | null; relatedCharacterKeys: string[];
+  id?: string; key: string; title: string; description: string | null; publiclyKnown: boolean; relatedCharacterKeys: string[];
 };
 export type EvidenceDocument = {
   id?: string; key: string; title: string; description: string; type: string; contentMarkdown: string;
@@ -33,7 +34,10 @@ export type EventDocument = {
   id?: string; key: string; date: string; time: string | null; title: string; description: string | null;
   sortOrder: number; characterKeys: string[]; publiclyKnown: boolean; knowledge: EventKnowledgeDocument[];
 };
-export type EventKnowledgeDocument = { characterKey: string; concealed: boolean; coverStory: string | null };
+export type RevealCondition = Record<string, unknown>;
+export type EventKnowledgeDocument = {
+  characterKey: string; concealed: boolean; coverStory: string | null; revealCondition: RevealCondition;
+};
 export type StateDocument = {
   id?: string; key: string; stateNumber: number; parentKey: string | null;
   eventKey: string | null; childOrder: number; willUnlockEvidenceKeys: string[];

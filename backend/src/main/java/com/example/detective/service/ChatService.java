@@ -69,6 +69,7 @@ public class ChatService {
     private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
     private final ConversationSummaryRepository summaryRepository;
+    private final PresentedEvidenceService presentedEvidenceService;
     private final DisclosurePolicy disclosurePolicy;
     private final PromptContextAssembler promptContextAssembler;
     private final PromptRenderer promptRenderer;
@@ -87,6 +88,7 @@ public class ChatService {
             ConversationRepository conversationRepository,
             MessageRepository messageRepository,
             ConversationSummaryRepository summaryRepository,
+            PresentedEvidenceService presentedEvidenceService,
             DisclosurePolicy disclosurePolicy,
             PromptContextAssembler promptContextAssembler,
             PromptRenderer promptRenderer,
@@ -104,6 +106,7 @@ public class ChatService {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
         this.summaryRepository = summaryRepository;
+        this.presentedEvidenceService = presentedEvidenceService;
         this.disclosurePolicy = disclosurePolicy;
         this.promptContextAssembler = promptContextAssembler;
         this.promptRenderer = promptRenderer;
@@ -119,7 +122,7 @@ public class ChatService {
             UUID gameId,
             String characterKey,
             String rawMessage,
-            List<String> presentedEvidenceKeys,
+            String presentedEvidenceKey,
             UUID playerId
     ) {
         GameSession session = lockedSession(gameId, playerId);
@@ -129,16 +132,28 @@ public class ChatService {
         DetectiveCharacter character = requireCharacter(session, characterKey);
         String playerText = rawMessage.trim();
         Conversation conversation = findOrCreateConversation(session, character);
-        Message playerMessage = messageRepository.save(new Message(
-                conversation, "PLAYER", playerText, Map.of(), null, null, null
-        ));
-
+        PresentedEvidenceService.PresentationContext presentation = presentedEvidenceService.prepare(
+                session, conversation, presentedEvidenceKey
+        );
         DisclosurePolicy.DisclosureDecision disclosure = disclosurePolicy.authorize(
-                session, character, playerText, presentedEvidenceKeys
+                session, character, playerText, presentation.allPresentedReferences()
         );
         List<String> retrievedEvidence = retrieveEvidence(session, character, playerText);
+        Map<String, Object> inputContext = new LinkedHashMap<>();
+        if (presentation.currentEvidence() != null) {
+            inputContext.put("presentedEvidenceKey", presentation.currentEvidence().getKey());
+        }
+        inputContext.put("retrievedEvidenceKeys", retrievedEvidence);
+        inputContext.put("revealableFactKeys", disclosure.revealableFactKeys());
+        inputContext.put("revealableEventKeys", disclosure.revealableEventKeys());
+        Message playerMessage = messageRepository.save(new Message(
+                conversation, "PLAYER", playerText, inputContext, Map.of(), null, null, null
+        ));
+        presentedEvidenceService.record(conversation, presentation.currentEvidence(), playerMessage);
         PromptRenderer.RenderedPrompt prompt = promptRenderer.render(
-                promptContextAssembler.assemble(session, character, conversation, retrievedEvidence, disclosure)
+                promptContextAssembler.assemble(
+                        session, character, conversation, retrievedEvidence, presentation, disclosure
+                )
         );
         boolean demo = !llmClient.isAvailable();
         LlmResponse generated = demo ? demoResponse(character) : llmClient.generate(new LlmRequest(
@@ -171,7 +186,7 @@ public class ChatService {
                 "discoveredFacts", discoveredFacts
         ), now);
         ruleEngine.evaluate(session, DisclosurePolicy.messageEvent(
-                character, playerText, disclosure.presentedEvidenceReferences()
+                character, playerText, presentation.currentPresentedReferences()
         ), now);
         if (isExplicitConfession(session, character, reply) && !session.isSolved()) {
             session.markSolved(now);
@@ -377,7 +392,9 @@ public class ChatService {
         List<ConversationMessageResponse> messages = messageRepository
                 .findAllByConversation_IdOrderByCreatedAtAsc(conversation.getId()).stream()
                 .map(item -> new ConversationMessageResponse(
-                        item.getId(), item.getRole(), item.getContent(), item.getStructuredResponse(), item.getModel(),
+                        item.getId(), item.getRole(), item.getContent(),
+                        presentedEvidenceKey(item),
+                        item.getStructuredResponse(), item.getModel(),
                         item.getPromptTokens(), item.getCompletionTokens(), item.getCreatedAt()
                 )).toList();
         Map<String, Object> summary = summaryRepository
@@ -409,6 +426,13 @@ public class ChatService {
     private List<String> stringList(Object raw) {
         if (!(raw instanceof List<?> values)) return List.of();
         return values.stream().map(String::valueOf).toList();
+    }
+
+    private String presentedEvidenceKey(Message message) {
+        Object current = message.getInputContext().get("presentedEvidenceKey");
+        if (current instanceof String value && !value.isBlank()) return value;
+        List<String> legacy = stringList(message.getInputContext().get("presentedEvidenceKeys"));
+        return legacy.isEmpty() ? null : legacy.getFirst();
     }
 
     private String nullToEmpty(String value) {

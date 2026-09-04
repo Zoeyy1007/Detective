@@ -15,6 +15,7 @@ public record AuthorizedPromptContext(
         List<EventEntry> events,
         EvidenceEntry priorStatement,
         List<EvidenceEntry> presentedEvidence,
+        List<EvidenceEntry> previouslyPresentedEvidence,
         List<EvidenceEntry> retrievedEvidence,
         List<String> interviewExcerpts,
         Map<String, Object> conversationSummary,
@@ -26,6 +27,7 @@ public record AuthorizedPromptContext(
         facts = List.copyOf(facts);
         events = List.copyOf(events);
         presentedEvidence = List.copyOf(presentedEvidence);
+        previouslyPresentedEvidence = List.copyOf(previouslyPresentedEvidence);
         retrievedEvidence = List.copyOf(retrievedEvidence);
         interviewExcerpts = List.copyOf(interviewExcerpts);
         conversationSummary = Collections.unmodifiableMap(new LinkedHashMap<>(conversationSummary));

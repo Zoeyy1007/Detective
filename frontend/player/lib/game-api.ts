@@ -49,6 +49,7 @@ export type ConversationMessage = {
   id: string;
   role: "PLAYER" | "CHARACTER" | "SYSTEM";
   content: string;
+  presentedEvidenceKey?: string | null;
   structuredResponse: Record<string, unknown>;
   model?: string | null;
   promptTokens?: number | null;
@@ -174,9 +175,14 @@ export function importConversations(gameId: string, conversations: Array<{
   });
 }
 
-export function sendCharacterMessage(gameId: string, characterId: string, message: string) {
+export function sendCharacterMessage(
+  gameId: string,
+  characterId: string,
+  message: string,
+  presentedEvidenceKey?: string | null,
+) {
   return request<ChatResult>(`/api/games/${encodeURIComponent(gameId)}/characters/${encodeURIComponent(characterId)}/messages`, {
     method: "POST",
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, presentedEvidenceKey }),
   });
 }

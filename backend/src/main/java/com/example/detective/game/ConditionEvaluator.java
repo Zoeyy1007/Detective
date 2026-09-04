@@ -37,16 +37,44 @@ public class ConditionEvaluator {
     }
 
     public boolean isSupported(Map<String, Object> condition) {
+        if (condition == null) return false;
         String type = text(condition.get("type")).toUpperCase(Locale.ROOT);
         return switch (type) {
-            case "ALWAYS", "COMMAND_IS", "CHARACTER_OPENED", "MESSAGE_CONTAINS_ANY",
-                    "MESSAGE_CONTAINS_ALL", "FACT_DISCOVERED", "EVIDENCE_DISCOVERED",
-                    "EVIDENCE_PRESENTED", "EVENT_OCCURRED", "GAME_STATUS", "STATE_EQUALS" -> true;
-            case "AND", "OR" -> !children(condition).isEmpty()
-                    && children(condition).stream().allMatch(this::isSupported);
-            case "NOT" -> !child(condition).isEmpty() && isSupported(child(condition));
+            case "ALWAYS" -> true;
+            case "COMMAND_IS" -> hasAnyValue(condition, "command", "value");
+            case "CHARACTER_OPENED" -> hasAnyValue(condition, "characterKey", "characterId");
+            case "MESSAGE_CONTAINS_ANY", "MESSAGE_CONTAINS_ALL" -> hasKeywords(condition);
+            case "FACT_DISCOVERED" -> hasAnyValue(condition, "factKey", "factId", "key");
+            case "EVIDENCE_DISCOVERED", "EVIDENCE_PRESENTED" ->
+                    hasAnyValue(condition, "evidenceKey", "evidenceId", "key");
+            case "EVENT_OCCURRED" -> hasAnyValue(condition, "eventType", "value");
+            case "GAME_STATUS" -> hasAnyValue(condition, "status", "value");
+            case "STATE_EQUALS" -> !text(condition.get("key")).isBlank() && condition.containsKey("value");
+            case "AND", "OR" -> hasSupportedChildren(condition);
+            case "NOT" -> condition.get("condition") instanceof Map<?, ?> value
+                    && isSupported(copy(value));
             default -> false;
         };
+    }
+
+    private boolean hasKeywords(Map<String, Object> condition) {
+        Object raw = condition.get("keywords");
+        return raw instanceof List<?> values
+                && !values.isEmpty()
+                && values.stream().map(this::text).allMatch(value -> !value.isBlank());
+    }
+
+    private boolean hasAnyValue(Map<String, Object> condition, String... keys) {
+        for (String key : keys) {
+            if (!text(condition.get(key)).isBlank()) return true;
+        }
+        return false;
+    }
+
+    private boolean hasSupportedChildren(Map<String, Object> condition) {
+        Object raw = condition.get("conditions");
+        if (!(raw instanceof List<?> values) || values.isEmpty()) return false;
+        return values.stream().allMatch(value -> value instanceof Map<?, ?> map && isSupported(copy(map)));
     }
 
     private boolean containsKeywords(GameEvent event, Map<String, Object> condition, boolean requireAll) {

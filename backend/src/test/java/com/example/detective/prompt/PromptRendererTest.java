@@ -30,6 +30,9 @@ class PromptRendererTest {
                 List.of(new AuthorizedPromptContext.EvidenceEntry(
                         "evidence-1", "Evidence", "Description", "EVIDENCE CONTENT"
                 )),
+                List.of(new AuthorizedPromptContext.EvidenceEntry(
+                        "evidence-0", "Earlier evidence", "Earlier description", "EARLIER CONTENT"
+                )),
                 List.of(),
                 List.of("Witness / CHARACTER: Testimony"),
                 Map.of("digest", "Earlier dialogue"),
@@ -42,6 +45,7 @@ class PromptRendererTest {
                 .containsSubsequence("PLATFORM POLICY", "STORY POLICY", "PUBLIC FACTS", "ROLE FILE")
                 .contains("EVIDENCE CONTENT", "Witness / CHARACTER: Testimony", "Earlier dialogue")
                 .contains("Evidence explicitly presented by the player")
+                .contains("Evidence previously shown to you", "EARLIER CONTENT")
                 .contains("facts field")
                 .doesNotContain("Return a JSON object");
         assertThat(rendered.messages()).containsExactly(new LlmMessage("user", "Question"));

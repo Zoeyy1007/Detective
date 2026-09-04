@@ -1,22 +1,20 @@
 package com.example.detective.prompt;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.example.detective.exception.InvalidGameCommandException;
 import com.example.detective.game.ConditionEvaluator;
 import com.example.detective.game.GameState;
 import com.example.detective.game.GameStateSnapshotFactory;
 import com.example.detective.model.CharacterFact;
 import com.example.detective.model.DetectiveCharacter;
-import com.example.detective.model.Evidence;
+import com.example.detective.model.EventCharacterKnowledge;
 import com.example.detective.model.Fact;
 import com.example.detective.model.GameSession;
-import com.example.detective.model.SessionEvidence;
+import com.example.detective.model.TimelineEvent;
 import com.example.detective.repository.CharacterFactRepository;
-import com.example.detective.repository.SessionEvidenceRepository;
+import com.example.detective.repository.EventCharacterKnowledgeRepository;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,10 +23,10 @@ import org.junit.jupiter.api.Test;
 
 class DisclosurePolicyTest {
     private final CharacterFactRepository characterFacts = mock(CharacterFactRepository.class);
-    private final SessionEvidenceRepository sessionEvidence = mock(SessionEvidenceRepository.class);
+    private final EventCharacterKnowledgeRepository eventKnowledge = mock(EventCharacterKnowledgeRepository.class);
     private final GameStateSnapshotFactory stateFactory = mock(GameStateSnapshotFactory.class);
     private final DisclosurePolicy policy = new DisclosurePolicy(
-            characterFacts, sessionEvidence, stateFactory, new ConditionEvaluator()
+            characterFacts, eventKnowledge, stateFactory, new ConditionEvaluator()
     );
 
     @Test
@@ -42,14 +40,7 @@ class DisclosurePolicyTest {
         when(character.getKey()).thenReturn("witness");
         when(character.getType()).thenReturn("WITNESS");
 
-        Evidence evidence = mock(Evidence.class);
         UUID evidenceId = UUID.randomUUID();
-        when(evidence.getId()).thenReturn(evidenceId);
-        when(evidence.getKey()).thenReturn("access-log");
-        SessionEvidence unlocked = mock(SessionEvidence.class);
-        when(unlocked.getEvidence()).thenReturn(evidence);
-        when(sessionEvidence.findAllByGameSession_IdOrderByDiscoveredAtAsc(sessionId))
-                .thenReturn(List.of(unlocked));
         when(stateFactory.load(session)).thenReturn(new GameState(
                 session, Set.of(), Set.of("access-log", evidenceId.toString()), Set.of()
         ));
@@ -62,27 +53,27 @@ class DisclosurePolicyTest {
         );
         CharacterFact blocked = characterFact("blocked", false, Map.of("type", "ALWAYS"));
         when(characterFacts.findAllByCharacter_Id(characterId)).thenReturn(List.of(matching, waiting, blocked));
+        TimelineEvent event = mock(TimelineEvent.class);
+        when(event.getKey()).thenReturn("secret-meeting");
+        EventCharacterKnowledge concealed = mock(EventCharacterKnowledge.class);
+        when(concealed.getEvent()).thenReturn(event);
+        when(concealed.isConcealed()).thenReturn(true);
+        when(concealed.getRevealCondition()).thenReturn(Map.of(
+                "type", "EVIDENCE_PRESENTED", "evidenceKey", "access-log"
+        ));
+        when(eventKnowledge.findAllByCharacter_Id(characterId)).thenReturn(List.of(concealed));
 
+        DisclosurePolicy.DisclosureDecision locked = policy.authorize(
+                session, character, "What happened?", List.of()
+        );
         DisclosurePolicy.DisclosureDecision decision = policy.authorize(
-                session, character, "Explain this access log", List.of("access-log")
+                session, character, "Explain this access log", List.of("access-log", evidenceId.toString())
         );
 
-        assertThat(decision.presentedEvidence()).containsExactly(evidence);
+        assertThat(locked.revealableFactKeys()).isEmpty();
+        assertThat(locked.revealableEventKeys()).isEmpty();
         assertThat(decision.revealableFactKeys()).containsExactly("matching");
-        assertThat(decision.presentedEvidenceReferences()).contains("access-log", evidenceId.toString());
-    }
-
-    @Test
-    void rejectsEvidenceThatIsNotUnlockedInThisSession() {
-        GameSession session = mock(GameSession.class);
-        DetectiveCharacter character = mock(DetectiveCharacter.class);
-        UUID sessionId = UUID.randomUUID();
-        when(session.getId()).thenReturn(sessionId);
-        when(sessionEvidence.findAllByGameSession_IdOrderByDiscoveredAtAsc(sessionId)).thenReturn(List.of());
-
-        assertThatThrownBy(() -> policy.authorize(session, character, "Look at this", List.of("locked-record")))
-                .isInstanceOf(InvalidGameCommandException.class)
-                .hasMessageContaining("locked-record");
+        assertThat(decision.revealableEventKeys()).containsExactly("secret-meeting");
     }
 
     private CharacterFact characterFact(

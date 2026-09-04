@@ -39,6 +39,12 @@ public class PromptRenderer {
                             + "what these records establish; do not assume any other evidence was presented.\n\n"
                             + evidence(context.presentedEvidence()));
         }
+        if (!context.previouslyPresentedEvidence().isEmpty()) {
+            add(sections, "Evidence previously shown to you",
+                    "You have already seen these records in this interview. Treat them as known records when the "
+                            + "player refers to them; they do not need to be presented again.\n\n"
+                            + evidence(context.previouslyPresentedEvidence()));
+        }
         if (context.mode() == DialogueMode.CASE_ASSISTANT) {
             add(sections, "Retrieved currently unlocked evidence", evidence(context.retrievedEvidence()));
             add(sections, "Retrieved witness exchanges", String.join("\n", context.interviewExcerpts()));

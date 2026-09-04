@@ -71,5 +71,11 @@ class ConditionEvaluatorTest {
                 Map.of("type", "EVIDENCE_PRESENTED", "evidenceKey", "receipt")
         ))));
         assertFalse(evaluator.isSupported(Map.of("type", "RUN_ARBITRARY_JAVA")));
+        assertFalse(evaluator.isSupported(Map.of("type", "EVIDENCE_PRESENTED")));
+        assertFalse(evaluator.isSupported(Map.of("type", "MESSAGE_CONTAINS_ANY", "keywords", List.of())));
+        assertFalse(evaluator.isSupported(Map.of("type", "AND", "conditions", List.of(
+                Map.of("type", "ALWAYS"), "not-a-condition"
+        ))));
+        assertFalse(evaluator.isSupported(Map.of("type", "NOT")));
     }
 }

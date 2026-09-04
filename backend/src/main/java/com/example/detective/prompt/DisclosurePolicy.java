@@ -1,21 +1,18 @@
 package com.example.detective.prompt;
 
-import com.example.detective.exception.InvalidGameCommandException;
 import com.example.detective.game.ConditionEvaluator;
 import com.example.detective.game.GameEvent;
 import com.example.detective.game.GameState;
 import com.example.detective.game.GameStateSnapshotFactory;
 import com.example.detective.model.CharacterFact;
 import com.example.detective.model.DetectiveCharacter;
-import com.example.detective.model.Evidence;
+import com.example.detective.model.EventCharacterKnowledge;
 import com.example.detective.model.GameSession;
 import com.example.detective.repository.CharacterFactRepository;
-import com.example.detective.repository.SessionEvidenceRepository;
+import com.example.detective.repository.EventCharacterKnowledgeRepository;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Component;
@@ -23,18 +20,18 @@ import org.springframework.stereotype.Component;
 @Component
 public class DisclosurePolicy {
     private final CharacterFactRepository characterFactRepository;
-    private final SessionEvidenceRepository sessionEvidenceRepository;
+    private final EventCharacterKnowledgeRepository eventKnowledgeRepository;
     private final GameStateSnapshotFactory stateFactory;
     private final ConditionEvaluator conditionEvaluator;
 
     public DisclosurePolicy(
             CharacterFactRepository characterFactRepository,
-            SessionEvidenceRepository sessionEvidenceRepository,
+            EventCharacterKnowledgeRepository eventKnowledgeRepository,
             GameStateSnapshotFactory stateFactory,
             ConditionEvaluator conditionEvaluator
     ) {
         this.characterFactRepository = characterFactRepository;
-        this.sessionEvidenceRepository = sessionEvidenceRepository;
+        this.eventKnowledgeRepository = eventKnowledgeRepository;
         this.stateFactory = stateFactory;
         this.conditionEvaluator = conditionEvaluator;
     }
@@ -43,23 +40,25 @@ public class DisclosurePolicy {
             GameSession session,
             DetectiveCharacter character,
             String playerMessage,
-            List<String> requestedEvidenceKeys
+            Iterable<String> presentedEvidenceReferences
     ) {
-        List<Evidence> presentedEvidence = resolvePresentedEvidence(session, requestedEvidenceKeys);
         Set<String> presentedReferences = new LinkedHashSet<>();
-        for (Evidence evidence : presentedEvidence) {
-            presentedReferences.add(evidence.getKey());
-            presentedReferences.add(evidence.getId().toString());
-        }
+        presentedEvidenceReferences.forEach(presentedReferences::add);
         GameEvent event = messageEvent(character, playerMessage, presentedReferences);
         GameState state = stateFactory.load(session);
         Set<String> revealableFactKeys = new LinkedHashSet<>();
+        Set<String> revealableEventKeys = new LinkedHashSet<>();
         if (DialogueMode.forCharacter(character) == DialogueMode.CHARACTER) {
             for (CharacterFact fact : characterFactRepository.findAllByCharacter_Id(character.getId())) {
                 if (canReveal(fact, state, event)) revealableFactKeys.add(fact.getFact().getKey());
             }
+            for (EventCharacterKnowledge knowledge : eventKnowledgeRepository.findAllByCharacter_Id(character.getId())) {
+                if (canReveal(knowledge, state, event)) revealableEventKeys.add(knowledge.getEvent().getKey());
+            }
         }
-        return new DisclosureDecision(presentedEvidence, revealableFactKeys, presentedReferences);
+        return new DisclosureDecision(
+                revealableFactKeys, revealableEventKeys
+        );
     }
 
     private boolean canReveal(CharacterFact fact, GameState state, GameEvent event) {
@@ -68,27 +67,10 @@ public class DisclosurePolicy {
         return condition.isEmpty() || conditionEvaluator.matches(condition, state, event);
     }
 
-    private List<Evidence> resolvePresentedEvidence(GameSession session, List<String> requestedEvidenceKeys) {
-        if (requestedEvidenceKeys == null || requestedEvidenceKeys.isEmpty()) return List.of();
-        Map<String, Evidence> unlockedByKey = new LinkedHashMap<>();
-        sessionEvidenceRepository.findAllByGameSession_IdOrderByDiscoveredAtAsc(session.getId())
-                .forEach(item -> unlockedByKey.put(
-                        item.getEvidence().getKey().toLowerCase(Locale.ROOT), item.getEvidence()
-                ));
-        List<Evidence> result = new ArrayList<>();
-        Set<String> seen = new LinkedHashSet<>();
-        for (String requestedKey : requestedEvidenceKeys) {
-            String normalized = requestedKey.trim().toLowerCase(Locale.ROOT);
-            if (!seen.add(normalized)) continue;
-            Evidence evidence = unlockedByKey.get(normalized);
-            if (evidence == null) {
-                throw new InvalidGameCommandException(
-                        "Evidence is not unlocked in this game session: " + requestedKey
-                );
-            }
-            result.add(evidence);
-        }
-        return List.copyOf(result);
+    private boolean canReveal(EventCharacterKnowledge knowledge, GameState state, GameEvent event) {
+        if (!knowledge.isConcealed()) return true;
+        Map<String, Object> condition = knowledge.getRevealCondition();
+        return !condition.isEmpty() && conditionEvaluator.matches(condition, state, event);
     }
 
     public static GameEvent messageEvent(
@@ -103,14 +85,12 @@ public class DisclosurePolicy {
     }
 
     public record DisclosureDecision(
-            List<Evidence> presentedEvidence,
             Set<String> revealableFactKeys,
-            Set<String> presentedEvidenceReferences
+            Set<String> revealableEventKeys
     ) {
         public DisclosureDecision {
-            presentedEvidence = List.copyOf(presentedEvidence);
             revealableFactKeys = Set.copyOf(revealableFactKeys);
-            presentedEvidenceReferences = Set.copyOf(presentedEvidenceReferences);
+            revealableEventKeys = Set.copyOf(revealableEventKeys);
         }
     }
 }

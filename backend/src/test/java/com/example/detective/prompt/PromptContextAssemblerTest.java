@@ -29,6 +29,7 @@ import com.example.detective.repository.SessionEvidenceRepository;
 import com.example.detective.repository.SessionEventRepository;
 import com.example.detective.repository.SessionFactRepository;
 import com.example.detective.repository.TimelineEventRepository;
+import com.example.detective.service.PresentedEvidenceService;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -103,7 +104,7 @@ class PromptContextAssemblerTest {
 
         AuthorizedPromptContext context = assembler.assemble(
                 fixture.session, fixture.character, fixture.conversation, List.of("locked-record"),
-                decision(List.of(), Set.of())
+                presentation(null, List.of()), decision(Set.of())
         );
 
         assertThat(context.mode()).isEqualTo(DialogueMode.CHARACTER);
@@ -114,6 +115,7 @@ class PromptContextAssemblerTest {
         assertThat(context.events().get(1).concealed()).isTrue();
         assertThat(context.priorStatement().key()).isEqualTo("own-statement");
         assertThat(context.presentedEvidence()).isEmpty();
+        assertThat(context.previouslyPresentedEvidence()).isEmpty();
         assertThat(context.retrievedEvidence()).isEmpty();
         assertThat(context.interviewExcerpts()).isEmpty();
         verify(fixture.session.getStoryVersion(), never()).getResearchNotesMarkdown();
@@ -168,7 +170,8 @@ class PromptContextAssemblerTest {
 
         AuthorizedPromptContext context = assembler.assemble(
                 fixture.session, fixture.character, fixture.conversation,
-                List.of("unlocked-record", locked.getKey()), decision(List.of(), Set.of())
+                List.of("unlocked-record", locked.getKey()),
+                presentation(null, List.of()), decision(Set.of())
         );
 
         assertThat(context.mode()).isEqualTo(DialogueMode.CASE_ASSISTANT);
@@ -189,21 +192,34 @@ class PromptContextAssemblerTest {
         CharacterFact knowledge = mock(CharacterFact.class);
         when(knowledge.getFact()).thenReturn(conditionalFact);
         Evidence presented = evidence("presented-record", "PRESENTED CONTENT");
+        Evidence previouslyPresented = evidence("earlier-record", "EARLIER CONTENT");
+        TimelineEvent conditionalEvent = event("conditional-event", false, 1);
+        EventCharacterKnowledge eventLink = mock(EventCharacterKnowledge.class);
+        when(eventLink.getEvent()).thenReturn(conditionalEvent);
+        when(eventLink.isConcealed()).thenReturn(true);
+        when(eventLink.getCoverStory()).thenReturn("Nothing happened.");
 
         when(facts.findAllByStoryVersion_IdOrderBySortOrderAsc(fixture.storyId)).thenReturn(List.of(conditionalFact));
         when(characterFacts.findAllByCharacter_Id(fixture.characterId)).thenReturn(List.of(knowledge));
-        when(events.findAllByStoryVersion_Id(fixture.storyId)).thenReturn(List.of());
-        when(eventKnowledge.findAllByCharacter_Id(fixture.characterId)).thenReturn(List.of());
+        when(events.findAllByStoryVersion_Id(fixture.storyId)).thenReturn(List.of(conditionalEvent));
+        when(eventKnowledge.findAllByCharacter_Id(fixture.characterId)).thenReturn(List.of(eventLink));
 
         AuthorizedPromptContext context = assembler.assemble(
                 fixture.session, fixture.character, fixture.conversation, List.of(),
-                decision(List.of(presented), Set.of("conditional-fact"))
+                presentation(presented, List.of(previouslyPresented)),
+                decision(Set.of("conditional-fact"), Set.of("conditional-event"))
         );
 
         assertThat(context.facts()).singleElement().satisfies(fact -> assertThat(fact.mayReveal()).isTrue());
         assertThat(context.presentedEvidence()).singleElement()
                 .extracting(AuthorizedPromptContext.EvidenceEntry::key)
                 .isEqualTo("presented-record");
+        assertThat(context.previouslyPresentedEvidence()).singleElement()
+                .extracting(AuthorizedPromptContext.EvidenceEntry::key)
+                .isEqualTo("earlier-record");
+        assertThat(context.events()).singleElement()
+                .extracting(AuthorizedPromptContext.EventEntry::concealed)
+                .isEqualTo(false);
     }
 
     private Fixture fixture(String characterKey, String characterType) {
@@ -261,10 +277,24 @@ class PromptContextAssemblerTest {
         return evidence;
     }
 
-    private DisclosurePolicy.DisclosureDecision decision(
-            List<Evidence> presentedEvidence, Set<String> revealableFacts
+    private PresentedEvidenceService.PresentationContext presentation(
+            Evidence current, List<Evidence> previous
     ) {
-        return new DisclosurePolicy.DisclosureDecision(presentedEvidence, revealableFacts, Set.of());
+        List<Evidence> all = new java.util.ArrayList<>(previous);
+        if (current != null) all.add(current);
+        Set<String> allReferences = all.stream().map(Evidence::getKey).collect(java.util.stream.Collectors.toSet());
+        Set<String> currentReferences = current == null ? Set.of() : Set.of(current.getKey());
+        return new PresentedEvidenceService.PresentationContext(
+                current, previous, all, allReferences, currentReferences
+        );
+    }
+
+    private DisclosurePolicy.DisclosureDecision decision(Set<String> revealableFacts) {
+        return decision(revealableFacts, Set.of());
+    }
+
+    private DisclosurePolicy.DisclosureDecision decision(Set<String> revealableFacts, Set<String> revealableEvents) {
+        return new DisclosurePolicy.DisclosureDecision(revealableFacts, revealableEvents);
     }
 
     private record Fixture(

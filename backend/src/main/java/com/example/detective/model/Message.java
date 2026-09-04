@@ -25,6 +25,10 @@ public class Message extends BaseEntity {
     private String content;
 
     @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "input_context_json", nullable = false, columnDefinition = "jsonb")
+    private Map<String, Object> inputContext = new LinkedHashMap<>();
+
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "structured_response_json", nullable = false, columnDefinition = "jsonb")
     private Map<String, Object> structuredResponse = new LinkedHashMap<>();
 
@@ -49,9 +53,25 @@ public class Message extends BaseEntity {
             Integer promptTokens,
             Integer completionTokens
     ) {
+        this(conversation, role, content, Map.of(), structuredResponse, model, promptTokens, completionTokens);
+    }
+
+    public Message(
+            Conversation conversation,
+            String role,
+            String content,
+            Map<String, Object> inputContext,
+            Map<String, Object> structuredResponse,
+            String model,
+            Integer promptTokens,
+            Integer completionTokens
+    ) {
         this.conversation = conversation;
         this.role = role;
         this.content = content;
+        this.inputContext = inputContext == null
+                ? new LinkedHashMap<>()
+                : new LinkedHashMap<>(inputContext);
         this.structuredResponse = structuredResponse == null
                 ? new LinkedHashMap<>()
                 : new LinkedHashMap<>(structuredResponse);
@@ -70,6 +90,10 @@ public class Message extends BaseEntity {
 
     public String getContent() {
         return content;
+    }
+
+    public Map<String, Object> getInputContext() {
+        return Map.copyOf(inputContext);
     }
 
     public Map<String, Object> getStructuredResponse() {

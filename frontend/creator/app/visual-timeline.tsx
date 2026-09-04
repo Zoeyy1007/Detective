@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import type { CharacterDocument, EventKnowledgeDocument, TimelineDocument } from './creator-api';
+import type { CharacterDocument, EventKnowledgeDocument, EvidenceDocument, FactDocument, TimelineDocument } from './creator-api';
 import { EventKnowledgeEditor } from './event-knowledge-editor';
 
 const MINUTE_MS = 60_000;
@@ -34,6 +34,8 @@ type TimelineDraft = {
 type Props = {
   items: TimelineDocument[];
   characters: CharacterDocument[];
+  evidence: EvidenceDocument[];
+  facts: FactDocument[];
   timelineStartDate: string | null;
   onStartDate: (value: string | null) => void;
   update: (index: number, patch: Partial<TimelineDocument>) => void;
@@ -74,7 +76,7 @@ function startOfLocalDay(iso: string) {
   return new Date(year, month - 1, day);
 }
 
-export function VisualTimeline({ items, characters, timelineStartDate, onStartDate, update, remove, add }: Props) {
+export function VisualTimeline({ items, characters, evidence, facts, timelineStartDate, onStartDate, update, remove, add }: Props) {
   const [selectedDate, setSelectedDate] = useState(() => dateParts(timelineStartDate));
   const [draft, setDraft] = useState<TimelineDraft | null>(null);
   const [modalError, setModalError] = useState('');
@@ -181,7 +183,7 @@ export function VisualTimeline({ items, characters, timelineStartDate, onStartDa
       endHour: Math.floor(endMinutes / 60),
       endMinute: endMinutes % 60,
       publiclyKnown: false,
-      knowledge: [{ characterKey, concealed: false, coverStory: null }],
+      knowledge: [{ characterKey, concealed: false, coverStory: null, revealCondition: {} }],
     });
     setModalError('');
   }
@@ -252,6 +254,7 @@ export function VisualTimeline({ items, characters, timelineStartDate, onStartDa
       knowledge: draft.knowledge.map((item) => ({
         ...item,
         coverStory: item.concealed ? item.coverStory?.trim() || null : null,
+        revealCondition: item.concealed ? item.revealCondition || {} : {},
       })),
     };
     if (draft.index === null) add(item);
@@ -364,7 +367,7 @@ export function VisualTimeline({ items, characters, timelineStartDate, onStartDa
           <TimeSelect label="End time · 24 hour" hour={draft.endHour} minute={draft.endMinute} onHour={(endHour) => setDraft({ ...draft, endHour })} onMinute={(endMinute) => setDraft({ ...draft, endMinute })} />
         </div>
         <div className="participant-field"><span>Involves</span><p>Select every person participating in or affected by this activity. The same event will appear on each selected timeline.</p><div>{characters.map((character) => <label key={character.key} className={draft.characterKeys.includes(character.key) ? 'selected' : ''}><input type="checkbox" checked={draft.characterKeys.includes(character.key)} onChange={() => setDraft({ ...draft, characterKeys: draft.characterKeys.includes(character.key) ? draft.characterKeys.filter((key) => key !== character.key) : [...draft.characterKeys, character.key] })} /><b>{character.initials || character.name.slice(0, 2).toUpperCase()}</b><span>{character.name || character.key}</span></label>)}</div></div>
-        <EventKnowledgeEditor groupId={`timeline-${draft.index ?? 'new'}`} characters={characters} publiclyKnown={draft.publiclyKnown} knowledge={draft.knowledge} onPubliclyKnown={(publiclyKnown) => setDraft({ ...draft, publiclyKnown })} onKnowledge={(knowledge) => setDraft({ ...draft, knowledge })} />
+        <EventKnowledgeEditor groupId={`timeline-${draft.index ?? 'new'}`} characters={characters} evidence={evidence} facts={facts} publiclyKnown={draft.publiclyKnown} knowledge={draft.knowledge} onPubliclyKnown={(publiclyKnown) => setDraft({ ...draft, publiclyKnown })} onKnowledge={(knowledge) => setDraft({ ...draft, knowledge })} />
         <label className="field"><span>Description · optional</span><textarea rows={4} value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} placeholder="What happened during this period?" /></label>
         {modalError && <p className="timeline-error" role="alert">{modalError}</p>}
         <footer>{draft.index !== null && <button type="button" className="danger" onClick={deleteEvent}>Delete event</button>}<span /><button type="button" className="secondary" onClick={() => setDraft(null)}>Cancel</button><button className="primary">Save to timeline</button></footer>

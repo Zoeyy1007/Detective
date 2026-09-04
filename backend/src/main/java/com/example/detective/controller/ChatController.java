@@ -34,7 +34,7 @@ public class ChatController {
             @Valid @RequestBody ChatMessageRequest request
     ) {
         return chatService.send(
-                gameId, characterId, request.message(), request.presentedEvidenceKeys(), user.id()
+                gameId, characterId, request.message(), request.presentedEvidenceKey(), user.id()
         );
     }
 

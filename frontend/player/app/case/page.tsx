@@ -6,8 +6,16 @@ import { addUsageMetrics, freshUsageMetrics, type ProviderUsage, type UsageMetri
 import { applyGameCommand, createGame, GameApiError, getAuthToken, getConversations, getDiscoveredEvidence, getGame, importConversations, type Conversation, type GameState } from "../../lib/game-api";
 import { defaultStoryId, getStory, initialEvidenceFor, isStoryId, type Role, type RoleId, type Story, type StoryId } from "../../lib/game-data";
 import { MAX_TELEMETRY_EVENTS, summarizeTelemetry, type ServerRequestTelemetry, type TelemetryEvent } from "../../lib/telemetry";
+import { EvidencePicker } from "./evidence-picker";
 
-type Message = { id: string; sender: "player" | "agent" | "system"; text: string; time: string };
+type Message = {
+  id: string;
+  sender: "player" | "agent" | "system";
+  text: string;
+  time: string;
+  presentedEvidenceKey?: string;
+  presentedEvidenceTitle?: string;
+};
 type Conversations = Record<string, Message[]>;
 type RecentTab = { kind: "role" | "evidence"; id: string };
 const ACTIVE_STORY_KEY = "detective-active-story";
@@ -84,6 +92,7 @@ function mergeConversations(story: Story, current: SavedCase | null, legacy: Sav
 
 function conversationsFromServer(story: Story, server: Conversation[]): Conversations {
   const defaults = freshConversations(story);
+  const evidenceTitles = new Map(story.evidence.map((item) => [item.id, item.title]));
   for (const conversation of server) {
     if (!defaults[conversation.characterId]) continue;
     defaults[conversation.characterId] = conversation.messages.map((message) => ({
@@ -91,6 +100,10 @@ function conversationsFromServer(story: Story, server: Conversation[]): Conversa
       sender: message.role === "PLAYER" ? "player" : message.role === "SYSTEM" ? "system" : "agent",
       text: message.content,
       time: new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit" }).format(new Date(message.createdAt)),
+      presentedEvidenceKey: message.presentedEvidenceKey || undefined,
+      presentedEvidenceTitle: message.presentedEvidenceKey
+        ? evidenceTitles.get(message.presentedEvidenceKey) || message.presentedEvidenceKey
+        : undefined,
     }));
   }
   return defaults;
@@ -124,6 +137,7 @@ export default function Home() {
   const [conversations, setConversations] = useState<Conversations>(() => freshConversations(defaultStory));
   const [discovered, setDiscovered] = useState<string[]>(() => initialEvidenceFor(defaultStoryId));
   const [selectedEvidence, setSelectedEvidence] = useState<string | null>(null);
+  const [selectedPresentationKey, setSelectedPresentationKey] = useState<string | null>(null);
   const [recents, setRecents] = useState<RecentTab[]>([
     { kind: "role", id: defaultStory.initialRoleId },
     { kind: "role", id: "case-assistant" },
@@ -158,6 +172,12 @@ export default function Home() {
   const archiveUnlockThreshold = Math.ceil(evidenceRules.length * 0.6);
   const role = roles.find((item) => item.id === selectedRole) ?? roles[0];
   const roleMessages = conversations[selectedRole] ?? EMPTY_MESSAGES;
+  const availablePresentationEvidence = evidenceRules
+    .filter((item) => discovered.includes(item.id))
+    .map((item) => ({ key: item.id, title: item.title }));
+  const previouslyPresentedKeys = new Set(roleMessages
+    .map((message) => message.presentedEvidenceKey)
+    .filter((key): key is string => Boolean(key)));
   const selectedRule = selectedEvidence ? evidenceRules.find((item) => item.id === selectedEvidence) : undefined;
   const selectedFile = selectedEvidence === PLAYER_NOTE_ID
     ? { id: PLAYER_NOTE_ID, title: "Investigator Note.md", group: "Player note", content: noteContent, editable: true }
@@ -346,6 +366,7 @@ export default function Home() {
   }
 
   function openRole(id: RoleId) {
+    if (id !== selectedRole) setSelectedPresentationKey(null);
     setSelectedRole(id);
     setActiveView("chat");
     setDrawerOpen(false);
@@ -496,7 +517,14 @@ export default function Home() {
     if (!message || sending || !gameId) return;
 
     const roleId = selectedRole;
-    const userMessage: Message = { id: makeId(), sender: "player", text: message, time: now() };
+    const presentedEvidenceKey = selectedPresentationKey;
+    const presentedEvidenceTitle = presentedEvidenceKey
+      ? evidenceRules.find((item) => item.id === presentedEvidenceKey)?.title || presentedEvidenceKey
+      : undefined;
+    const userMessage: Message = {
+      id: makeId(), sender: "player", text: message, time: now(),
+      presentedEvidenceKey: presentedEvidenceKey || undefined, presentedEvidenceTitle,
+    };
     setConversations((current) => ({ ...current, [roleId]: [...current[roleId], userMessage] }));
     setDraft("");
     setSending(true);
@@ -516,11 +544,13 @@ export default function Home() {
           roleId,
           message,
           gameId,
+          presentedEvidenceKey,
         },
         "chat",
         roleId,
       );
       if (!response.ok || !data.reply) throw new Error(data.error || "No response received.");
+      setSelectedPresentationKey(null);
       setDemoMode(Boolean(data.demo));
       const agentMessage: Message = { id: makeId(), sender: "agent", text: data.reply, time: now() };
       const newlySolved = Boolean(data.caseSolved && !caseSolved);
@@ -535,7 +565,11 @@ export default function Home() {
       recordUsage(roleId, data.usage, "chat");
     } catch (error) {
       const systemMessage: Message = { id: makeId(), sender: "system", text: error instanceof Error ? error.message : "The interview channel is unavailable.", time: now() };
-      setConversations((current) => ({ ...current, [roleId]: [...current[roleId], systemMessage] }));
+      setConversations((current) => ({
+        ...current,
+        [roleId]: [...current[roleId].filter((item) => item.id !== userMessage.id), systemMessage],
+      }));
+      setDraft(message);
     } finally {
       setSending(false);
     }
@@ -556,6 +590,7 @@ export default function Home() {
     setConversations(freshConversations(story));
     setSelectedRole(story.initialRoleId);
     setSelectedEvidence(null);
+    setSelectedPresentationKey(null);
     setRecents([{ kind: "role", id: story.initialRoleId }, { kind: "role", id: "case-assistant" }]);
     setActiveView("chat");
     setNoteContent(DEFAULT_NOTE);
@@ -628,7 +663,7 @@ export default function Home() {
         {compact && activeView === "file" && selectedFile ? (
           <DocumentViewer caseCode={story.code} title={selectedFile.title} group={selectedFile.group} content={selectedFile.content} editable={selectedFile.editable} mode={noteMode} onMode={setNoteMode} onContent={setNoteContent} onClose={() => setActiveView("chat")} />
         ) : (
-          <ConversationPanel dateline={story.dateline} role={role} rolesList={roles} messages={roleMessages} draft={draft} sending={sending} onDraft={setDraft} onSubmit={submit} onRole={openRole} messagesEnd={messagesEnd} />
+          <ConversationPanel dateline={story.dateline} role={role} rolesList={roles} messages={roleMessages} draft={draft} sending={sending} evidence={availablePresentationEvidence} selectedEvidenceKey={selectedPresentationKey} previouslyPresentedKeys={previouslyPresentedKeys} onEvidence={setSelectedPresentationKey} onDraft={setDraft} onSubmit={submit} onRole={openRole} messagesEnd={messagesEnd} />
         )}
 
         <div className="pane-resizer" role="slider" aria-label="Resize interview and file panes" aria-orientation="vertical" aria-valuemin={280} aria-valuemax={900} aria-valuenow={Math.round(filePaneWidth)} tabIndex={0} onPointerDown={beginResize} onKeyDown={resizeWithKeyboard} onDoubleClick={() => setFilePaneWidth(440)}><span /></div>
@@ -698,8 +733,10 @@ export default function Home() {
   );
 }
 
-function ConversationPanel({ dateline, role, rolesList, messages, draft, sending, onDraft, onSubmit, onRole, messagesEnd }: {
+function ConversationPanel({ dateline, role, rolesList, messages, draft, sending, evidence, selectedEvidenceKey, previouslyPresentedKeys, onEvidence, onDraft, onSubmit, onRole, messagesEnd }: {
   dateline: string; role: Role; rolesList: Role[]; messages: Message[]; draft: string; sending: boolean;
+  evidence: Array<{ key: string; title: string }>; selectedEvidenceKey: string | null;
+  previouslyPresentedKeys: Set<string>; onEvidence: (key: string | null) => void;
   onDraft: (value: string) => void; onSubmit: (event: FormEvent) => void; onRole: (id: RoleId) => void; messagesEnd: React.RefObject<HTMLDivElement | null>;
 }) {
   return (
@@ -718,12 +755,14 @@ function ConversationPanel({ dateline, role, rolesList, messages, draft, sending
           <article className={`message ${message.sender}`} key={message.id}>
             <div className="message-author">{message.sender === "player" ? "YOU" : message.sender === "system" ? "SYSTEM" : role.name}<span>{message.time}</span></div>
             <p>{message.text}</p>
+            {message.presentedEvidenceTitle && <small className="message-evidence">Presented: {message.presentedEvidenceTitle}</small>}
           </article>
         ))}
         {sending && <article className="message agent typing"><div className="message-author">{role.name}</div><p><i /><i /><i /></p></article>}
         <div ref={messagesEnd} />
       </div>
       <form className="composer" onSubmit={onSubmit}>
+        <EvidencePicker options={evidence} value={selectedEvidenceKey} previouslyPresentedKeys={previouslyPresentedKeys} disabled={sending} onChange={onEvidence} />
         <textarea aria-label={`Message ${role.name}`} value={draft} onChange={(event) => onDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder={role.id === "case-assistant" ? "Ask for a record, relationship lookup, or explanation…" : `Question ${role.name}…`} />
         <div className="composer-row"><span>↵ send · shift + ↵ new line</span><button type="submit" disabled={sending || !draft.trim()}>{sending ? "Waiting" : "Send"} <b>↑</b></button></div>
       </form>
