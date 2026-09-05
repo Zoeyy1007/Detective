@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class GameSessionTest {
@@ -23,6 +24,6 @@ class GameSessionTest {
     }
 
     private GameSession session() {
-        return new GameSession(mock(StoryVersion.class), mock(UserAccount.class));
+        return new GameSession(mock(StoryVersion.class), mock(UserAccount.class), UUID.randomUUID());
     }
 }

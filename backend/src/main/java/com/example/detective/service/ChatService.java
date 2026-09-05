@@ -5,10 +5,9 @@ import com.example.detective.dto.ConversationMessageResponse;
 import com.example.detective.dto.ConversationResponse;
 import com.example.detective.dto.DialogueTurnStatusResponse;
 import com.example.detective.dto.ImportConversationsRequest;
-import com.example.detective.exception.DialogueTurnConflictException;
+import com.example.detective.exception.DialogueFailure;
+import com.example.detective.exception.DialogueCompletionException;
 import com.example.detective.exception.InvalidGameCommandException;
-import com.example.detective.exception.InvalidModelResponseException;
-import com.example.detective.exception.LlmProviderException;
 import com.example.detective.exception.ResourceNotFoundException;
 import com.example.detective.game.GameEventRecorder;
 import com.example.detective.llm.LlmClient;
@@ -29,10 +28,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ChatService {
+    private static final Logger LOGGER = LoggerFactory.getLogger(ChatService.class);
     private final GameSessionRepository gameSessionRepository;
     private final CharacterRepository characterRepository;
     private final ConversationRepository conversationRepository;
@@ -78,32 +80,53 @@ public class ChatService {
         DialogueTurnStore.PreparedTurn turn = result.pending();
         try {
             boolean demo = !llmClient.isAvailable();
-            LlmResponse generated = demo
-                    ? demoResponse(turn.demoReply())
-                    : llmClient.generate(turn.request());
-            return dialogueTurnStore.complete(turn, generated, demo, playerId);
+            double providerMs = 0;
+            LlmResponse generated;
+            if (demo) {
+                generated = demoResponse(turn.demoReply());
+            } else {
+                long startedAt = System.nanoTime();
+                generated = llmClient.generate(turn.request());
+                providerMs = elapsedMilliseconds(startedAt);
+            }
+            return dialogueTurnStore.complete(turn, generated, demo, providerMs, playerId);
         } catch (RuntimeException exception) {
+            DialogueFailure failure = DialogueFailure.from(exception);
+            LOGGER.error(
+                    "dialogue_turn_failed turnId={} attemptId={} errorId={} code={}",
+                    turn.turnId(), turn.attemptId(), failure.errorId(), failure.code(), exception
+            );
             try {
                 dialogueTurnStore.fail(
-                        turn.turnId(), turn.attemptId(), failureCode(exception), exception.getMessage()
+                        turn.turnId(), turn.attemptId(), failure.code(), failure.publicMessage(), failure.errorId()
                 );
             } catch (RuntimeException persistenceFailure) {
+                LOGGER.error(
+                        "dialogue_turn_failure_persistence_failed turnId={} attemptId={} errorId={}",
+                        turn.turnId(), turn.attemptId(), failure.errorId(), persistenceFailure
+                );
                 exception.addSuppressed(persistenceFailure);
+            }
+            if ("COMPLETION_ERROR".equals(failure.code())) {
+                throw new DialogueCompletionException(failure.errorId(), exception);
             }
             throw exception;
         }
     }
 
-    @Transactional
+    private double elapsedMilliseconds(long startedAt) {
+        return Math.max(0, System.nanoTime() - startedAt) / 1_000_000.0;
+    }
+
+    @Transactional(readOnly = true)
     public ConversationResponse getConversation(UUID gameId, String characterKey, UUID playerId) {
-        GameSession session = lockedSession(gameId, playerId);
+        GameSession session = findSession(gameId, playerId);
         DetectiveCharacter character = requireCharacter(session, characterKey);
         Conversation conversation = conversationRepository
                 .findByGameSession_IdAndCharacter_Id(session.getId(), character.getId())
-                .orElseGet(() -> {
-                    session.advanceContextRevision();
-                    return createConversation(session, character);
-                });
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Conversation not found for character: " + characterKey
+                ));
         return toConversation(conversation);
     }
 
@@ -154,14 +177,7 @@ public class ChatService {
         Map<String, Object> structured = new DialogueResponseContract.DialogueResponse(
                 reply, List.of(), List.of(), "ANSWER", DialogueResponseContract.MemoryDelta.empty()
         ).toMap();
-        return new LlmResponse(reply, structured, "local-demo", 0, 0, 0, null);
-    }
-
-    private String failureCode(RuntimeException exception) {
-        if (exception instanceof DialogueTurnConflictException conflict) return conflict.getCode();
-        if (exception instanceof InvalidModelResponseException) return "MODEL_OUTPUT_INVALID";
-        if (exception instanceof LlmProviderException) return "PROVIDER_ERROR";
-        return "COMPLETION_ERROR";
+        return new LlmResponse(reply, structured, "local-demo", 0, 0, 0, 0, 0, null);
     }
 
     private Conversation findOrCreateConversation(GameSession session, DetectiveCharacter character) {

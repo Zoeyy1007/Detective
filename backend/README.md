@@ -27,9 +27,16 @@ OPENAI_MODEL=gpt-5.6-luna
 LLM_TURN_LEASE_SECONDS=120
 LLM_COMPACTION_THRESHOLD=16
 LLM_MESSAGES_TO_KEEP=8
+LLM_PROMPT_VERSION=dialogue-v1
+LLM_REASONING_EFFORT=low
+LLM_MAX_CONTEXT_CHARACTERS=120000
+LLM_RECENT_MESSAGE_LIMIT=12
+LLM_EVIDENCE_RESULT_LIMIT=5
+LLM_BROAD_EVIDENCE_RESULT_LIMIT=12
+LLM_INTERVIEW_RESULT_LIMIT=24
 ```
 
-`LLM_API_KEY`, `LLM_MODEL`, and `LLM_BASE_URL` are supported aliases/overrides. Model credentials belong only in the backend environment.
+`LLM_API_KEY`, `LLM_MODEL`, and `LLM_BASE_URL` are supported aliases/overrides. Model credentials belong only in the backend environment. Increment `LLM_PROMPT_VERSION` whenever policy, story/persona rendering, or response instructions change materially so cache measurements remain attributable to one prompt contract.
 
 ## Player APIs
 
@@ -48,6 +55,10 @@ GET  /api/games/{gameId}/characters/{characterId}/messages
 POST /api/games/{gameId}/characters/{characterId}/messages
 ```
 
+Game creation requires a client-generated UUID in `clientRequestId`, and commands require one in
+`commandId`. Retrying the same creation or command ID with the same payload replays current server
+state without repeating side effects; reusing an ID with a different payload is rejected.
+
 Message requests require a client-generated UUID in `clientTurnId`. The backend commits a `PENDING`
 turn before calling the model, then verifies the game context revision before completing it. Reusing
 the same client ID replays a completed response, reports an active attempt, or retries a failed/expired
@@ -55,12 +66,43 @@ attempt. Only one turn may be pending in a game. `PENDING` attempts expire after
 `LLM_TURN_LEASE_SECONDS`; each retry receives a separate server attempt UUID so a late response cannot
 complete a newer attempt.
 
+A retry deliberately recompiles against the latest authorized game state. The persisted player-message
+input context is replaced with that retry snapshot. Turn status includes an ordered `attempts` ledger;
+each attempt retains its server UUID, context revision, status, timestamps, provider response ID, and
+safe failure/correlation fields.
+The single-character conversation GET is read-only and returns 404 until a conversation has been created
+by a message or import; use the conversation-list endpoint to load all existing transcripts.
+
 The dialogue response schema rejects bookkeeping references to facts or sources outside the authorized
 prompt context. This validation protects persisted facts and citations; it cannot prove that every
-natural-language statement in a model reply is true. Evidence and interview excerpts are size-bounded,
-and aggregate prompts exceeding the fixed safety limit are rejected before a provider call.
+natural-language statement in a model reply is true. Before rendering, the prompt budgeter removes whole
+low-priority interview, retrieved-evidence, previously presented evidence, history, and memory records.
+It never removes platform/mode policy, story/persona instructions, normalized facts/events, disclosure
+constraints, current presented evidence, or the current player message. If that mandatory context still
+exceeds `LLM_MAX_CONTEXT_CHARACTERS`, the request is rejected before a provider call.
+
+OpenAI requests use implicit prompt caching with a stable `prompt_cache_key` derived from the prompt
+version, immutable story version, dialogue mode, and character. `safety_identifier` is independently
+derived from a hashed stable player identifier; game IDs are never used for provider safety identity.
+Responses persist cached-input and cache-write token counts so completed idempotent turns report accurate
+usage when replayed. PostgreSQL remains the conversation source of truth; requests do not use
+`previous_response_id`.
 
 Game sessions currently treat `SOLVED` and `ABANDONED` as terminal for interviews.
+
+An LLM reply can solve a case by confession only when all three checks pass: the responding character is
+the configured culprit, the structured intent is `CONFESS`, and the story's backend-evaluated
+`solution.confessionCondition` matches the current game state. The reply must also contain a non-denied,
+first-person admission matching configured action and victim terms. Missing or unsupported confession
+conditions fail closed.
+
+Dialogue failures return stable codes: `MODEL_OUTPUT_INVALID`, `LLM_PROVIDER_ERROR`, and
+`COMPLETION_ERROR`. Persistence conflicts use `DATA_CONFLICT`, malformed/invalid requests use
+`INVALID_REQUEST`, and unhandled failures use `INTERNAL_ERROR`. Internal exception text is logged only on
+the server; public failures include an `errorId` correlation UUID. Failed turn status exposes the same
+safe message and correlation UUID. Provider calls are not automatically retried; the client retries a
+failed turn with the same `clientTurnId`. In `ChatResponse`, `shouldCompact` means that conversation memory
+was compacted while completing that turn, not that the client should compact its own transcript.
 
 Direct game commands are limited to `OPEN_CHARACTER`, `UNLOCK_ARCHIVE`, and `ABANDON_GAME`. Interview messages must use the character-message endpoint; clients cannot directly submit a solved result.
 
@@ -103,4 +145,16 @@ Game-state authoring is normalized across state, transition-edge, and evidence-u
 docker compose up -d postgres
 .\mvnw.cmd spring-boot:run
 .\mvnw.cmd test
+```
+
+The Phase 7 suite uses Testcontainers to verify dialogue-turn uniqueness against the real Flyway
+schema. Those tests run when Docker is available and are skipped otherwise. Provider-contract tests
+use a localhost HTTP server and never contact an external model.
+
+Live dialogue behavior evaluation is opt-in because it consumes model tokens and can be
+non-deterministic:
+
+```bash
+RUN_LLM_EVALS=true OPENAI_API_KEY=... OPENAI_MODEL=... sh mvnw test \
+  -Dtest=DialogueBehaviorEvalTest
 ```

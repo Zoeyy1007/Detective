@@ -13,6 +13,7 @@ import com.example.detective.game.RuleEngine;
 import com.example.detective.model.DetectiveCharacter;
 import com.example.detective.model.Evidence;
 import com.example.detective.model.GameSession;
+import com.example.detective.model.ProcessedGameCommand;
 import com.example.detective.model.SessionEvidence;
 import com.example.detective.model.SessionFact;
 import com.example.detective.model.StoryVersion;
@@ -22,6 +23,7 @@ import com.example.detective.repository.CharacterRepository;
 import com.example.detective.repository.EvidenceRepository;
 import com.example.detective.repository.FactRepository;
 import com.example.detective.repository.GameSessionRepository;
+import com.example.detective.repository.ProcessedGameCommandRepository;
 import com.example.detective.repository.SessionEventRepository;
 import com.example.detective.repository.SessionEvidenceRepository;
 import com.example.detective.repository.SessionFactRepository;
@@ -34,6 +36,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class GameSessionService {
     private final GameSessionRepository gameSessionRepository;
+    private final ProcessedGameCommandRepository processedCommandRepository;
     private final StoryVersionRepository storyVersionRepository;
     private final CharacterRepository characterRepository;
     private final EvidenceRepository evidenceRepository;
@@ -55,6 +59,7 @@ public class GameSessionService {
 
     public GameSessionService(
             GameSessionRepository gameSessionRepository,
+            ProcessedGameCommandRepository processedCommandRepository,
             StoryVersionRepository storyVersionRepository,
             CharacterRepository characterRepository,
             EvidenceRepository evidenceRepository,
@@ -68,6 +73,7 @@ public class GameSessionService {
             UserRepository userRepository
     ) {
         this.gameSessionRepository = gameSessionRepository;
+        this.processedCommandRepository = processedCommandRepository;
         this.storyVersionRepository = storyVersionRepository;
         this.characterRepository = characterRepository;
         this.evidenceRepository = evidenceRepository;
@@ -83,14 +89,25 @@ public class GameSessionService {
 
     @Transactional
     public GameStateResponse createGame(CreateGameRequest request, UUID playerId) {
+        UserAccount player = userRepository.findByIdForUpdate(playerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Player account not found: " + playerId));
+        GameSession replay = gameSessionRepository
+                .findByPlayer_IdAndClientRequestId(playerId, request.clientRequestId())
+                .orElse(null);
+        if (replay != null) {
+            if (!replay.getStoryVersion().getStory().getSlug().equals(request.storyId())) {
+                throw new InvalidGameCommandException(
+                        "The client request id was already used to create a different story."
+                );
+            }
+            return toState(replay, List.of());
+        }
         StoryVersion version = storyVersionRepository
                 .findFirstByStory_SlugAndStatusOrderByVersionNumberDesc(request.storyId(), "PUBLISHED")
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "No published story exists for story id: " + request.storyId()
                 ));
-        UserAccount player = userRepository.findById(playerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Player account not found: " + playerId));
-        GameSession session = gameSessionRepository.save(new GameSession(version, player));
+        GameSession session = gameSessionRepository.save(new GameSession(version, player, request.clientRequestId()));
         Instant now = Instant.now();
         List<SessionEvidence> initialEvidence = evidenceRepository
                 .findAllByStoryVersion_IdOrderBySortOrderAsc(version.getId())
@@ -132,12 +149,25 @@ public class GameSessionService {
         GameSession session = gameSessionRepository.findByIdForUpdateAndPlayerId(gameId, playerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Game session not found: " + gameId));
         String action = request.action().trim().toUpperCase(Locale.ROOT);
+        String characterId = normalize(request.characterId());
+        ProcessedGameCommand existing = processedCommandRepository
+                .findByGameSession_IdAndCommandId(gameId, request.commandId())
+                .orElse(null);
+        if (existing != null) {
+            if (!existing.getAction().equals(action)
+                    || !Objects.equals(existing.getCharacterId(), characterId)) {
+                throw new InvalidGameCommandException(
+                        "The command id was already used for a different game command."
+                );
+            }
+            return toState(session, List.of());
+        }
         if (session.isAbandoned() && !"ABANDON_GAME".equals(action)) {
             throw new InvalidGameCommandException("An abandoned game session cannot accept new commands.");
         }
         Instant now = Instant.now();
         List<String> newlyUnlocked = switch (action) {
-            case "OPEN_CHARACTER" -> openCharacter(session, request.characterId(), now);
+            case "OPEN_CHARACTER" -> openCharacter(session, characterId, now);
             case "ABANDON_GAME" -> {
                 abandonGame(session, now);
                 yield List.of();
@@ -145,6 +175,9 @@ public class GameSessionService {
             case "UNLOCK_ARCHIVE" -> unlockArchive(session, now);
             default -> throw new InvalidGameCommandException("Unsupported game action: " + request.action());
         };
+        processedCommandRepository.save(new ProcessedGameCommand(
+                session, request.commandId(), action, characterId
+        ));
         return toState(session, newlyUnlocked);
     }
 
@@ -249,6 +282,10 @@ public class GameSessionService {
             throw new InvalidGameCommandException(message);
         }
         return value.trim();
+    }
+
+    private String normalize(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private GameSession findSession(UUID gameId, UUID playerId) {

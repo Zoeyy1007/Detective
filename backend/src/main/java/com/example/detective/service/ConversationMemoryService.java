@@ -1,5 +1,6 @@
 package com.example.detective.service;
 
+import com.example.detective.config.LlmProperties;
 import com.example.detective.model.Conversation;
 import com.example.detective.model.ConversationSummary;
 import com.example.detective.model.Message;
@@ -12,7 +13,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -29,13 +29,12 @@ public class ConversationMemoryService {
     public ConversationMemoryService(
             MessageRepository messageRepository,
             ConversationSummaryRepository summaryRepository,
-            @Value("${app.llm.compaction-threshold:16}") int compactionThreshold,
-            @Value("${app.llm.messages-to-keep:8}") int messagesToKeep
+            LlmProperties properties
     ) {
         this.messageRepository = messageRepository;
         this.summaryRepository = summaryRepository;
-        this.compactionThreshold = compactionThreshold;
-        this.messagesToKeep = messagesToKeep;
+        this.compactionThreshold = Math.max(1, properties.getCompactionThreshold());
+        this.messagesToKeep = Math.max(1, properties.getMessagesToKeep());
     }
 
     public boolean compactIfNeeded(Conversation conversation) {

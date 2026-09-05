@@ -12,6 +12,8 @@ public record ChatResponse(
         boolean solved,
         boolean shouldCompact,
         LlmUsageResponse usage,
+        double providerMs,
+        double retrievalMs,
         List<String> retrievedEvidenceIds,
         ConversationResponse conversation,
         GameStateResponse gameState

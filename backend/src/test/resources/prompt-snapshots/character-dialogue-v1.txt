@@ -1,0 +1,19 @@
+## Platform dialogue policy
+## Witness dialogue policy
+## Story dialogue instructions
+## Publicly known story facts
+## Assigned persona
+## Name
+## Role file
+## Personality
+## Private background
+## Personal timeline
+## Authorized normalized facts
+## Authorized timeline events
+## Your prior on-record statement
+## Evidence explicitly presented by the player
+## Evidence previously shown to you
+## Conversation memory
+## Open questions
+## Discussed topics
+## Response bookkeeping

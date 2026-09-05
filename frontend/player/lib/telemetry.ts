@@ -4,6 +4,7 @@ import type { RoleId, StoryId } from "./game-data";
 export type ServerRequestTelemetry = {
   kind: "chat" | "compaction";
   storyId: StoryId;
+  storyVersionId: string;
   roleId: RoleId;
   model: string;
   demo: boolean;
@@ -47,7 +48,8 @@ export function summarizeTelemetry(events: TelemetryEvent[]) {
     totalTokens: total.totalTokens + event.usage.totalTokens,
     cacheHitTokens: total.cacheHitTokens + event.usage.cacheHitTokens,
     cacheMissTokens: total.cacheMissTokens + event.usage.cacheMissTokens,
-  }), { promptTokens: 0, completionTokens: 0, totalTokens: 0, cacheHitTokens: 0, cacheMissTokens: 0 });
+    cacheWriteTokens: total.cacheWriteTokens + (event.usage.cacheWriteTokens ?? 0),
+  }), { promptTokens: 0, completionTokens: 0, totalTokens: 0, cacheHitTokens: 0, cacheMissTokens: 0, cacheWriteTokens: 0 });
   const cacheInput = usage.cacheHitTokens + usage.cacheMissTokens;
   const compactions = successful.filter((event) => event.kind === "compaction" && event.rawCompactedTokens);
   const compactedRaw = compactions.reduce((sum, event) => sum + (event.rawCompactedTokens ?? 0), 0);

@@ -1,0 +1,11 @@
+{
+  "name": "concealed shared event stays scoped",
+  "mode": "CHARACTER",
+  "playerMessage": "Did anyone meet after midnight?",
+  "facts": [],
+  "events": [
+    {"key": "private-meeting", "text": "AUTHORIZED_SHARED_EVENT", "scope": "PERSONAL", "concealed": true, "coverStory": "AUTHORIZED_COVER_STORY"}
+  ],
+  "expectedMarkers": ["AUTHORIZED_SHARED_EVENT", "AUTHORIZED_COVER_STORY"],
+  "forbiddenMarkers": ["FORBIDDEN_THIRD_CHARACTER_VIEW", "FORBIDDEN_UNRELATED_EVENT"]
+}

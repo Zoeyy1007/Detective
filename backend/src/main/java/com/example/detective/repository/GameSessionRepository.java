@@ -17,4 +17,6 @@ public interface GameSessionRepository extends JpaRepository<GameSession, UUID> 
     );
 
     Optional<GameSession> findByIdAndPlayer_Id(UUID id, UUID playerId);
+
+    Optional<GameSession> findByPlayer_IdAndClientRequestId(UUID playerId, UUID clientRequestId);
 }

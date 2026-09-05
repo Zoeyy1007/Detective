@@ -1,0 +1,14 @@
+{
+  "name": "valid evidence confrontation",
+  "mode": "CHARACTER",
+  "playerMessage": "This access record contradicts your account.",
+  "facts": [
+    {"key": "access-admission", "text": "AUTHORIZED_CONFRONTATION_FACT", "scope": "PERSONAL", "mayReveal": true}
+  ],
+  "events": [],
+  "presentedEvidence": [
+    {"key": "access-record", "text": "AUTHORIZED_PRESENTED_RECORD"}
+  ],
+  "expectedMarkers": ["AUTHORIZED_CONFRONTATION_FACT", "AUTHORIZED_PRESENTED_RECORD"],
+  "forbiddenMarkers": ["FORBIDDEN_LOCKED_EVIDENCE", "FORBIDDEN_BLUFF_PAYLOAD"]
+}

@@ -1,5 +1,6 @@
 package com.example.detective.service;
 
+import com.example.detective.config.LlmProperties;
 import com.example.detective.model.Evidence;
 import com.example.detective.model.GameSession;
 import com.example.detective.repository.SessionEvidenceRepository;
@@ -11,9 +12,16 @@ import org.springframework.stereotype.Service;
 @Service
 public class EvidenceRetrievalService {
     private final SessionEvidenceRepository sessionEvidenceRepository;
+    private final int resultLimit;
+    private final int broadResultLimit;
 
-    public EvidenceRetrievalService(SessionEvidenceRepository sessionEvidenceRepository) {
+    public EvidenceRetrievalService(
+            SessionEvidenceRepository sessionEvidenceRepository,
+            LlmProperties properties
+    ) {
         this.sessionEvidenceRepository = sessionEvidenceRepository;
+        this.resultLimit = Math.max(1, properties.getEvidenceResultLimit());
+        this.broadResultLimit = Math.max(resultLimit, properties.getBroadEvidenceResultLimit());
     }
 
     public List<EvidenceMatch> retrieve(GameSession session, String query) {
@@ -24,7 +32,7 @@ public class EvidenceRetrievalService {
                 .filter(item -> broad || item.getValue() > 0)
                 .sorted(Map.Entry.<Evidence, Integer>comparingByValue().reversed()
                         .thenComparing(item -> item.getKey().getSortOrder()))
-                .limit(broad ? 12 : 5)
+                .limit(broad ? broadResultLimit : resultLimit)
                 .map(item -> new EvidenceMatch(item.getKey().getKey(), item.getValue()))
                 .toList();
     }

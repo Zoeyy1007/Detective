@@ -41,6 +41,7 @@ export type DiscoveredEvidence = {
 };
 
 export type GameCommand = {
+  commandId?: string;
   action: "OPEN_CHARACTER" | "UNLOCK_ARCHIVE" | "ABANDON_GAME";
   characterId?: string;
 };
@@ -74,7 +75,9 @@ export type ChatResult = {
   demo: boolean;
   solved: boolean;
   shouldCompact: boolean;
-  usage: { promptTokens: number; completionTokens: number; totalTokens: number; cacheHitTokens: number; cacheMissTokens: number };
+  usage: { promptTokens: number; completionTokens: number; totalTokens: number; cacheHitTokens: number; cacheMissTokens: number; cacheWriteTokens: number };
+  providerMs: number;
+  retrievalMs: number;
   retrievedEvidenceIds: string[];
   conversation: Conversation;
   gameState: GameState;
@@ -87,9 +90,23 @@ export type DialogueTurnStatus = {
   attemptCount: number;
   failureCode?: string | null;
   failureMessage?: string | null;
+  errorId?: string | null;
   processingStartedAt: string;
   completedAt?: string | null;
   failedAt?: string | null;
+  attempts: Array<{
+    attemptId: string;
+    attemptNumber: number;
+    expectedContextRevision: number;
+    status: "PENDING" | "COMPLETED" | "FAILED";
+    failureCode?: string | null;
+    failureMessage?: string | null;
+    errorId?: string | null;
+    providerResponseId?: string | null;
+    processingStartedAt: string;
+    completedAt?: string | null;
+    failedAt?: string | null;
+  }>;
 };
 
 export class GameApiError extends Error {
@@ -98,6 +115,7 @@ export class GameApiError extends Error {
     readonly status: number,
     readonly code?: string,
     readonly turnId?: string,
+    readonly errorId?: string,
   ) {
     super(message);
   }
@@ -142,6 +160,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     error?: string;
     code?: string;
     turnId?: string;
+    errorId?: string;
   };
   try {
     data = (text ? JSON.parse(text) : {}) as typeof data;
@@ -158,6 +177,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       response.status,
       data.code,
       data.turnId,
+      data.errorId,
     );
   }
   return data;
@@ -182,11 +202,17 @@ export async function logout() {
   clearAuthToken();
 }
 
-export function createGame(storyId: StoryId) {
-  return request<GameState>("/api/games", {
+export async function createGame(storyId: StoryId) {
+  const storageKey = `detective-create-request:${storyId}`;
+  const existing = typeof window === "undefined" ? null : window.localStorage.getItem(storageKey);
+  const clientRequestId = existing || crypto.randomUUID();
+  if (typeof window !== "undefined") window.localStorage.setItem(storageKey, clientRequestId);
+  const game = await request<GameState>("/api/games", {
     method: "POST",
-    body: JSON.stringify({ storyId }),
+    body: JSON.stringify({ storyId, clientRequestId }),
   });
+  if (typeof window !== "undefined") window.localStorage.removeItem(storageKey);
+  return game;
 }
 
 export function getGame(gameId: string) {
@@ -196,7 +222,7 @@ export function getGame(gameId: string) {
 export function applyGameCommand(gameId: string, command: GameCommand) {
   return request<GameState>(`/api/games/${encodeURIComponent(gameId)}/commands`, {
     method: "POST",
-    body: JSON.stringify(command),
+    body: JSON.stringify({ ...command, commandId: command.commandId || crypto.randomUUID() }),
   });
 }
 

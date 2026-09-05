@@ -41,6 +41,12 @@ public class Message extends BaseEntity {
     @Column(name = "completion_tokens")
     private Integer completionTokens;
 
+    @Column(name = "cached_input_tokens", nullable = false)
+    private int cachedInputTokens;
+
+    @Column(name = "cache_write_tokens", nullable = false)
+    private int cacheWriteTokens;
+
     protected Message() {
     }
 
@@ -53,7 +59,8 @@ public class Message extends BaseEntity {
             Integer promptTokens,
             Integer completionTokens
     ) {
-        this(conversation, role, content, Map.of(), structuredResponse, model, promptTokens, completionTokens);
+        this(conversation, role, content, Map.of(), structuredResponse, model,
+                promptTokens, completionTokens, 0, 0);
     }
 
     public Message(
@@ -65,6 +72,22 @@ public class Message extends BaseEntity {
             String model,
             Integer promptTokens,
             Integer completionTokens
+    ) {
+        this(conversation, role, content, inputContext, structuredResponse, model,
+                promptTokens, completionTokens, 0, 0);
+    }
+
+    public Message(
+            Conversation conversation,
+            String role,
+            String content,
+            Map<String, Object> inputContext,
+            Map<String, Object> structuredResponse,
+            String model,
+            Integer promptTokens,
+            Integer completionTokens,
+            int cachedInputTokens,
+            int cacheWriteTokens
     ) {
         this.conversation = conversation;
         this.role = role;
@@ -78,6 +101,8 @@ public class Message extends BaseEntity {
         this.model = model;
         this.promptTokens = promptTokens;
         this.completionTokens = completionTokens;
+        this.cachedInputTokens = Math.max(0, cachedInputTokens);
+        this.cacheWriteTokens = Math.max(0, cacheWriteTokens);
     }
 
     public Conversation getConversation() {
@@ -96,6 +121,12 @@ public class Message extends BaseEntity {
         return Map.copyOf(inputContext);
     }
 
+    public void replaceInputContext(Map<String, Object> inputContext) {
+        this.inputContext = inputContext == null
+                ? new LinkedHashMap<>()
+                : new LinkedHashMap<>(inputContext);
+    }
+
     public Map<String, Object> getStructuredResponse() {
         return Map.copyOf(structuredResponse);
     }
@@ -110,5 +141,13 @@ public class Message extends BaseEntity {
 
     public Integer getCompletionTokens() {
         return completionTokens;
+    }
+
+    public int getCachedInputTokens() {
+        return cachedInputTokens;
+    }
+
+    public int getCacheWriteTokens() {
+        return cacheWriteTokens;
     }
 }

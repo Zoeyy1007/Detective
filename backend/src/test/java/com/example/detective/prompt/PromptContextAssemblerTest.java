@@ -6,6 +6,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.example.detective.config.LlmProperties;
 import com.example.detective.model.CharacterFact;
 import com.example.detective.model.Conversation;
 import com.example.detective.model.DetectiveCharacter;
@@ -55,7 +56,7 @@ class PromptContextAssemblerTest {
     void setUp() {
         assembler = new PromptContextAssembler(
                 characterFacts, facts, events, eventKnowledge, sessionEvents, sessionEvidence,
-                sessionFacts, messages, summaries
+                sessionFacts, messages, summaries, new LlmProperties()
         );
     }
 

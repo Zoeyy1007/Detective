@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import com.example.detective.dto.ChatResponse;
 import com.example.detective.dto.ImportConversationsRequest;
 import com.example.detective.exception.LlmProviderException;
+import com.example.detective.exception.ResourceNotFoundException;
 import com.example.detective.game.GameEventRecorder;
 import com.example.detective.llm.LlmClient;
 import com.example.detective.llm.LlmRequest;
@@ -59,7 +60,7 @@ class ChatServiceTest {
         UUID clientTurnId = UUID.randomUUID();
         ChatResponse replay = new ChatResponse(
                 UUID.randomUUID(), clientTurnId, true, "reply", false, false, false,
-                null, List.of(), null, null
+                null, 0, 0, List.of(), null, null
         );
         when(turns.prepare(gameId, "witness", "question", null, clientTurnId, playerId))
                 .thenReturn(DialogueTurnStore.PrepareResult.replayed(replay));
@@ -77,9 +78,11 @@ class ChatServiceTest {
         UUID clientTurnId = UUID.randomUUID();
         UUID turnId = UUID.randomUUID();
         UUID attemptId = UUID.randomUUID();
-        LlmRequest request = new LlmRequest("policy", List.of(), 100, "reply", Map.of(), gameId.toString());
+        LlmRequest request = new LlmRequest(
+                "policy", List.of(), 100, "reply", Map.of(), "cache", "safety", "low", "v1", Map.of()
+        );
         DialogueTurnStore.PreparedTurn pending = new DialogueTurnStore.PreparedTurn(
-                turnId, attemptId, gameId, request, "fallback", Set.of(), Set.of(), Set.of(), Set.of()
+                turnId, attemptId, gameId, request, "fallback", Set.of(), Set.of(), Set.of(), Set.of(), 0
         );
         when(turns.prepare(gameId, "witness", "question", null, clientTurnId, playerId))
                 .thenReturn(DialogueTurnStore.PrepareResult.pending(pending));
@@ -91,17 +94,64 @@ class ChatServiceTest {
                 gameId, "witness", "question", null, clientTurnId, playerId
         )).isSameAs(failure);
 
-        verify(turns).fail(turnId, attemptId, "PROVIDER_ERROR", "provider unavailable");
+        verify(turns).fail(
+                turnId, attemptId, "LLM_PROVIDER_ERROR",
+                "The language-model provider could not complete the request.", failure.getErrorId()
+        );
         verify(turns, never()).complete(
                 org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(LlmResponse.class),
                 org.mockito.ArgumentMatchers.anyBoolean(),
+                org.mockito.ArgumentMatchers.anyDouble(),
                 org.mockito.ArgumentMatchers.any()
         );
     }
 
     @Test
-    void advancesContextRevisionWhenOpeningCreatesPromptVisibleConversation() {
+    void passesMeasuredProviderTimeToTurnCompletion() {
+        UUID gameId = UUID.randomUUID();
+        UUID playerId = UUID.randomUUID();
+        UUID clientTurnId = UUID.randomUUID();
+        LlmRequest request = new LlmRequest(
+                "policy", List.of(), 100, "reply", Map.of(), "cache", "safety", "low", "v1", Map.of()
+        );
+        DialogueTurnStore.PreparedTurn pending = new DialogueTurnStore.PreparedTurn(
+                UUID.randomUUID(), UUID.randomUUID(), gameId, request, "fallback",
+                Set.of(), Set.of(), Set.of(), Set.of(), 4.25
+        );
+        LlmResponse generated = new LlmResponse(
+                "answer", Map.of(), "model", 1, 1, 2, 0, 0, "resp_1"
+        );
+        ChatResponse completed = new ChatResponse(
+                pending.turnId(), clientTurnId, false, "answer", false, false, false,
+                null, 0, 4.25, List.of(), null, null
+        );
+        when(turns.prepare(gameId, "witness", "question", null, clientTurnId, playerId))
+                .thenReturn(DialogueTurnStore.PrepareResult.pending(pending));
+        when(llm.isAvailable()).thenReturn(true);
+        when(llm.generate(request)).thenReturn(generated);
+        when(turns.complete(
+                org.mockito.ArgumentMatchers.eq(pending),
+                org.mockito.ArgumentMatchers.eq(generated),
+                org.mockito.ArgumentMatchers.eq(false),
+                org.mockito.ArgumentMatchers.anyDouble(),
+                org.mockito.ArgumentMatchers.eq(playerId)
+        )).thenReturn(completed);
+
+        assertThat(service.send(gameId, "witness", "question", null, clientTurnId, playerId))
+                .isSameAs(completed);
+
+        verify(turns).complete(
+                org.mockito.ArgumentMatchers.eq(pending),
+                org.mockito.ArgumentMatchers.eq(generated),
+                org.mockito.ArgumentMatchers.eq(false),
+                org.mockito.ArgumentMatchers.doubleThat(value -> value > 0),
+                org.mockito.ArgumentMatchers.eq(playerId)
+        );
+    }
+
+    @Test
+    void conversationReadDoesNotCreateMissingConversation() {
         UUID gameId = UUID.randomUUID();
         UUID playerId = UUID.randomUUID();
         UUID storyVersionId = UUID.randomUUID();
@@ -121,12 +171,11 @@ class ChatServiceTest {
         when(character.getOpeningMessage()).thenReturn("What do you want to know?");
         when(conversations.findByGameSession_IdAndCharacter_Id(gameId, characterId))
                 .thenReturn(Optional.empty());
-        when(conversations.save(any(Conversation.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        assertThatThrownBy(() -> service.getConversation(gameId, "witness", playerId))
+                .isInstanceOf(ResourceNotFoundException.class);
 
-        service.getConversation(gameId, "witness", playerId);
-
-        verify(session).advanceContextRevision();
-        verify(messages).save(any(com.example.detective.model.Message.class));
+        verify(session, never()).advanceContextRevision();
+        verify(messages, never()).save(any(com.example.detective.model.Message.class));
     }
 
     @Test

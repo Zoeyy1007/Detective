@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -45,6 +46,9 @@ public class GameSession extends BaseEntity {
     @Column(name = "context_revision", nullable = false)
     private long contextRevision;
 
+    @Column(name = "client_request_id")
+    private UUID clientRequestId;
+
     @Version
     @Column(name = "session_version", nullable = false)
     private long sessionVersion;
@@ -52,9 +56,10 @@ public class GameSession extends BaseEntity {
     protected GameSession() {
     }
 
-    public GameSession(StoryVersion storyVersion, UserAccount player) {
+    public GameSession(StoryVersion storyVersion, UserAccount player, UUID clientRequestId) {
         this.storyVersion = storyVersion;
         this.player = player;
+        this.clientRequestId = clientRequestId;
         this.status = GameSessionStatus.ACTIVE;
         this.startedAt = Instant.now();
         this.state.put("archiveUnlocked", false);
@@ -86,6 +91,10 @@ public class GameSession extends BaseEntity {
 
     public long getContextRevision() {
         return contextRevision;
+    }
+
+    public UUID getClientRequestId() {
+        return clientRequestId;
     }
 
     public long getSessionVersion() {

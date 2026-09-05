@@ -456,7 +456,7 @@ export default function Home() {
     setUsageMetrics((current) => addUsageMetrics(current, roleId, usage, kind));
   }
 
-  async function measuredPost<T extends { telemetry?: ServerRequestTelemetry; usage?: ProviderUsage; error?: string }>(
+  async function measuredPost<T extends { telemetry?: ServerRequestTelemetry; usage?: ProviderUsage; replayed?: boolean; error?: string }>(
     path: string,
     payload: Record<string, unknown>,
     kind: "chat" | "compaction",
@@ -477,10 +477,13 @@ export default function Home() {
       const responseText = await response.text();
       const data = JSON.parse(responseText) as T;
       const server = data.telemetry;
-      const usage = data.usage ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0, cacheHitTokens: 0, cacheMissTokens: 0 };
+      const usage = data.replayed
+        ? { promptTokens: 0, completionTokens: 0, totalTokens: 0, cacheHitTokens: 0, cacheMissTokens: 0, cacheWriteTokens: 0 }
+        : data.usage ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0, cacheHitTokens: 0, cacheMissTokens: 0, cacheWriteTokens: 0 };
       const event: TelemetryEvent = {
         kind,
         storyId: story.id,
+        storyVersionId: server?.storyVersionId ?? "unknown",
         roleId,
         model: server?.model ?? "unknown",
         demo: server?.demo ?? false,
@@ -510,6 +513,7 @@ export default function Home() {
       const event: TelemetryEvent = {
         kind,
         storyId: story.id,
+        storyVersionId: "unknown",
         roleId,
         model: "unavailable",
         demo: false,
@@ -528,7 +532,7 @@ export default function Home() {
         roundTripMs: monotonicMilliseconds() - started,
         responseBytes: 0,
         success: false,
-        usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, cacheHitTokens: 0, cacheMissTokens: 0 },
+        usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, cacheHitTokens: 0, cacheMissTokens: 0, cacheWriteTokens: 0 },
         error: error instanceof Error ? error.message : "Request failed before a response was received.",
       };
       setTelemetryEvents((current) => [...current, event].slice(-MAX_TELEMETRY_EVENTS));
@@ -586,6 +590,7 @@ export default function Home() {
         code?: string;
         demo?: boolean;
         solved?: boolean;
+        replayed?: boolean;
         usage?: ProviderUsage;
         retrievedEvidenceIds?: string[];
         telemetry?: ServerRequestTelemetry;
@@ -622,7 +627,7 @@ export default function Home() {
       if (data.id === gameId && data.unlockedEvidence && typeof data.caseSolved === "boolean" && typeof data.archiveUnlocked === "boolean" && typeof data.unlockThreshold === "number") {
         applyProgress(data as GameState);
       }
-      recordUsage(roleId, data.usage, "chat");
+      if (!data.replayed) recordUsage(roleId, data.usage, "chat");
     } catch (error) {
       const systemMessage: Message = { id: makeId(), sender: "system", text: error instanceof Error ? error.message : "The interview channel is unavailable.", time: now() };
       setConversations((current) => ({
@@ -752,7 +757,7 @@ export default function Home() {
             <article><span>REQUESTS</span><b>{metricsSummary.requests}</b><small>{metricsSummary.failedRequests ? `${metricsSummary.failedRequests} failed` : "No failures"}</small></article>
             <article><span>ROUND TRIP P50</span><b>{Math.round(metricsSummary.roundTripP50)} ms</b><small>P95 {Math.round(metricsSummary.roundTripP95)} ms</small></article>
             <article><span>AVG PROMPT</span><b>{Math.round(metricsSummary.averagePromptTokens).toLocaleString()}</b><small>provider tokens</small></article>
-            <article><span>CACHE HIT RATE</span><b>{(metricsSummary.cacheHitRate * 100).toFixed(1)}%</b><small>{metricsSummary.usage.cacheHitTokens.toLocaleString()} cached tokens</small></article>
+            <article><span>CACHE HIT RATE</span><b>{(metricsSummary.cacheHitRate * 100).toFixed(1)}%</b><small>{metricsSummary.usage.cacheHitTokens.toLocaleString()} cached / {metricsSummary.usage.cacheWriteTokens.toLocaleString()} written</small></article>
             <article><span>CONTEXT AVOIDED</span><b>{metricsSummary.estimatedContextTokensAvoided.toLocaleString()}</b><small>estimated tokens</small></article>
             <article><span>MEMORY RATIO</span><b>{metricsSummary.compactionCount ? `${(metricsSummary.memoryCompressionRatio * 100).toFixed(1)}%` : "—"}</b><small>{metricsSummary.compactionCount} compactions</small></article>
           </div>

@@ -72,6 +72,14 @@
     "culpritRoleId": "tessa-ward",
     "culpritName": "Tessa Ward",
     "victimAliases": ["mia", "amelia", "amelia calder"],
-    "confessionVerbs": ["killed", "murdered", "strangled", "pulled her scarf", "held the scarf", "took her life"]
+    "confessionVerbs": ["killed", "murdered", "strangled", "pulled her scarf", "held the scarf", "took her life"],
+    "confessionCondition": {
+      "type": "AND",
+      "conditions": [
+        { "type": "EVIDENCE_DISCOVERED", "evidenceKey": "29-tessa-home-digital-report" },
+        { "type": "EVIDENCE_DISCOVERED", "evidenceKey": "30-coat-bicycle-and-key-lab-report" },
+        { "type": "EVIDENCE_DISCOVERED", "evidenceKey": "31-prepaid-phone-extraction" }
+      ]
+    }
   }
 }

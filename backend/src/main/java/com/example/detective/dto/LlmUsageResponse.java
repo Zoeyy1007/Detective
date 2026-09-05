@@ -5,9 +5,10 @@ public record LlmUsageResponse(
         int completionTokens,
         int totalTokens,
         int cacheHitTokens,
-        int cacheMissTokens
+        int cacheMissTokens,
+        int cacheWriteTokens
 ) {
     public static LlmUsageResponse empty() {
-        return new LlmUsageResponse(0, 0, 0, 0, 0);
+        return new LlmUsageResponse(0, 0, 0, 0, 0, 0);
     }
 }

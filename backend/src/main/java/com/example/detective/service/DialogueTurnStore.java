@@ -1,16 +1,22 @@
 package com.example.detective.service;
 
+import com.example.detective.config.LlmProperties;
 import com.example.detective.dto.ChatResponse;
 import com.example.detective.dto.ConversationMessageResponse;
 import com.example.detective.dto.ConversationResponse;
 import com.example.detective.dto.DialogueTurnStatusResponse;
+import com.example.detective.dto.DialogueTurnAttemptResponse;
 import com.example.detective.dto.GameStateResponse;
 import com.example.detective.dto.LlmUsageResponse;
 import com.example.detective.exception.DialogueTurnConflictException;
 import com.example.detective.exception.InvalidGameCommandException;
 import com.example.detective.exception.ResourceNotFoundException;
 import com.example.detective.game.GameEventRecorder;
+import com.example.detective.game.ConditionEvaluator;
+import com.example.detective.game.GameEvent;
+import com.example.detective.game.GameStateSnapshotFactory;
 import com.example.detective.game.RuleEngine;
+import com.example.detective.llm.DialogueLlmRequestFactory;
 import com.example.detective.llm.LlmRequest;
 import com.example.detective.llm.LlmResponse;
 import com.example.detective.model.CharacterFact;
@@ -18,6 +24,7 @@ import com.example.detective.model.Conversation;
 import com.example.detective.model.ConversationSummary;
 import com.example.detective.model.DetectiveCharacter;
 import com.example.detective.model.DialogueTurn;
+import com.example.detective.model.DialogueTurnAttempt;
 import com.example.detective.model.DialogueTurnStatus;
 import com.example.detective.model.GameSession;
 import com.example.detective.model.Message;
@@ -27,12 +34,14 @@ import com.example.detective.prompt.DialogueMode;
 import com.example.detective.prompt.DialogueResponseContract;
 import com.example.detective.prompt.DisclosurePolicy;
 import com.example.detective.prompt.PromptContextAssembler;
+import com.example.detective.prompt.PromptDiagnostics;
 import com.example.detective.prompt.PromptRenderer;
 import com.example.detective.repository.CharacterFactRepository;
 import com.example.detective.repository.CharacterRepository;
 import com.example.detective.repository.ConversationRepository;
 import com.example.detective.repository.ConversationSummaryRepository;
 import com.example.detective.repository.DialogueTurnRepository;
+import com.example.detective.repository.DialogueTurnAttemptRepository;
 import com.example.detective.repository.GameSessionRepository;
 import com.example.detective.repository.MessageRepository;
 import com.example.detective.repository.SessionFactRepository;
@@ -48,13 +57,15 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class DialogueTurnStore {
+    private static final Logger LOGGER = LoggerFactory.getLogger(DialogueTurnStore.class);
     private static final Pattern FIRST_PERSON = Pattern.compile("\\b(i|i'm|i did|i was|i killed|i murdered)\\b");
     private static final Pattern DENIAL = Pattern.compile("\\b(did not|didn't|never|would not|wouldn't)\\b");
 
@@ -66,17 +77,20 @@ public class DialogueTurnStore {
     private final MessageRepository messageRepository;
     private final ConversationSummaryRepository summaryRepository;
     private final DialogueTurnRepository dialogueTurnRepository;
+    private final DialogueTurnAttemptRepository attemptRepository;
     private final PresentedEvidenceService presentedEvidenceService;
     private final DisclosurePolicy disclosurePolicy;
     private final PromptContextAssembler promptContextAssembler;
     private final PromptRenderer promptRenderer;
+    private final DialogueLlmRequestFactory requestFactory;
     private final EvidenceRetrievalService evidenceRetrievalService;
     private final InterviewRetrievalService interviewRetrievalService;
     private final ConversationMemoryService conversationMemoryService;
     private final RuleEngine ruleEngine;
     private final GameEventRecorder eventRecorder;
+    private final GameStateSnapshotFactory stateFactory;
+    private final ConditionEvaluator conditionEvaluator;
     private final GameSessionService gameSessionService;
-    private final int maxOutputTokens;
     private final Duration turnLease;
 
     public DialogueTurnStore(
@@ -88,18 +102,21 @@ public class DialogueTurnStore {
             MessageRepository messageRepository,
             ConversationSummaryRepository summaryRepository,
             DialogueTurnRepository dialogueTurnRepository,
+            DialogueTurnAttemptRepository attemptRepository,
             PresentedEvidenceService presentedEvidenceService,
             DisclosurePolicy disclosurePolicy,
             PromptContextAssembler promptContextAssembler,
             PromptRenderer promptRenderer,
+            DialogueLlmRequestFactory requestFactory,
             EvidenceRetrievalService evidenceRetrievalService,
             InterviewRetrievalService interviewRetrievalService,
             ConversationMemoryService conversationMemoryService,
             RuleEngine ruleEngine,
             GameEventRecorder eventRecorder,
+            GameStateSnapshotFactory stateFactory,
+            ConditionEvaluator conditionEvaluator,
             GameSessionService gameSessionService,
-            @Value("${app.llm.max-output-tokens:1200}") int maxOutputTokens,
-            @Value("${app.llm.turn-lease-seconds:120}") long turnLeaseSeconds
+            LlmProperties properties
     ) {
         this.gameSessionRepository = gameSessionRepository;
         this.characterRepository = characterRepository;
@@ -109,18 +126,21 @@ public class DialogueTurnStore {
         this.messageRepository = messageRepository;
         this.summaryRepository = summaryRepository;
         this.dialogueTurnRepository = dialogueTurnRepository;
+        this.attemptRepository = attemptRepository;
         this.presentedEvidenceService = presentedEvidenceService;
         this.disclosurePolicy = disclosurePolicy;
         this.promptContextAssembler = promptContextAssembler;
         this.promptRenderer = promptRenderer;
+        this.requestFactory = requestFactory;
         this.evidenceRetrievalService = evidenceRetrievalService;
         this.interviewRetrievalService = interviewRetrievalService;
         this.conversationMemoryService = conversationMemoryService;
         this.ruleEngine = ruleEngine;
         this.eventRecorder = eventRecorder;
+        this.stateFactory = stateFactory;
+        this.conditionEvaluator = conditionEvaluator;
         this.gameSessionService = gameSessionService;
-        this.maxOutputTokens = maxOutputTokens;
-        this.turnLease = Duration.ofSeconds(Math.max(1, turnLeaseSeconds));
+        this.turnLease = Duration.ofSeconds(Math.max(1, properties.getTurnLeaseSeconds()));
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -152,7 +172,7 @@ public class DialogueTurnStore {
                         "This dialogue turn is already being processed.");
             }
             if (existing.isPending()) {
-                existing.fail("TURN_EXPIRED", "The previous processing attempt expired.", now);
+                failAttempt(existing, "TURN_EXPIRED", "The previous processing attempt expired.", null, now);
             }
             return PrepareResult.pending(prepareRetry(existing, session, playerText, now));
         }
@@ -167,7 +187,7 @@ public class DialogueTurnStore {
                     "Another dialogue turn is already being processed for this game.");
         }
         if (pending != null) {
-            pending.fail("TURN_EXPIRED", "The previous processing attempt expired.", now);
+            failAttempt(pending, "TURN_EXPIRED", "The previous processing attempt expired.", null, now);
             dialogueTurnRepository.save(pending);
         }
         PreparedData data = prepareData(session, character, conversation, playerText, evidenceKey);
@@ -176,6 +196,8 @@ public class DialogueTurnStore {
         ));
         presentedEvidenceService.record(conversation, data.presentation().currentEvidence(), playerMessage);
         PreparedData rendered = render(data, session, character, conversation);
+        playerMessage.replaceInputContext(rendered.inputContext());
+        messageRepository.save(playerMessage);
         DialogueTurn turn = dialogueTurnRepository.save(new DialogueTurn(
                 session,
                 conversation,
@@ -188,11 +210,14 @@ public class DialogueTurnStore {
                 UUID.randomUUID(),
                 now
         ));
+        attemptRepository.save(new DialogueTurnAttempt(turn));
         return PrepareResult.pending(toPreparedTurn(turn, rendered, gameId));
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = DialogueTurnConflictException.class)
-    public ChatResponse complete(PreparedTurn prepared, LlmResponse generated, boolean demo, UUID playerId) {
+    public ChatResponse complete(
+            PreparedTurn prepared, LlmResponse generated, boolean demo, double providerMs, UUID playerId
+    ) {
         GameSession session = lockedSession(prepared.gameId(), playerId);
         DialogueTurn turn = dialogueTurnRepository.findByIdForUpdate(prepared.turnId())
                 .orElseThrow(() -> new ResourceNotFoundException("Dialogue turn not found: " + prepared.turnId()));
@@ -208,7 +233,10 @@ public class DialogueTurnStore {
             throw conflict("TURN_FAILED", turn, "This dialogue turn is no longer pending.");
         }
         if (session.getContextRevision() != turn.getExpectedContextRevision()) {
-            turn.fail("STALE_CONTEXT", "The game state changed while the reply was being generated.", Instant.now());
+            failAttempt(
+                    turn, "STALE_CONTEXT",
+                    "The game state changed while the reply was being generated.", null, Instant.now()
+            );
             throw conflict("STALE_CONTEXT", turn,
                     "The game state changed while the reply was being generated. Retry the turn.");
         }
@@ -232,8 +260,9 @@ public class DialogueTurnStore {
                 session, character, prepared.revealableFactKeys(), modelResponse.facts(), now
         );
         Message characterMessage = messageRepository.save(new Message(
-                turn.getConversation(), "CHARACTER", reply, modelResponse.toMap(), generated.model(),
-                generated.promptTokens(), generated.completionTokens()
+                turn.getConversation(), "CHARACTER", reply, Map.of(), modelResponse.toMap(), generated.model(),
+                generated.promptTokens(), generated.completionTokens(),
+                generated.cachedInputTokens(), generated.cacheWriteTokens()
         ));
         eventRecorder.record(session, "MESSAGE_PROCESSED", Map.of(
                 "characterId", character.getKey(),
@@ -244,7 +273,7 @@ public class DialogueTurnStore {
         ruleEngine.evaluate(session, DisclosurePolicy.messageEvent(
                 character, turn.getPlayerMessage().getContent(), prepared.currentPresentedReferences()
         ), now);
-        if (isExplicitConfession(session, character, reply) && !session.isSolved()) {
+        if (isExplicitConfession(session, character, modelResponse, reply) && !session.isSolved()) {
             session.markSolved(now);
             eventRecorder.record(session, "CASE_SOLVED", Map.of(
                     "resolution", "EXPLICIT_CONFESSION", "characterId", character.getKey()
@@ -255,15 +284,19 @@ public class DialogueTurnStore {
         turn.complete(
                 characterMessage, compacted, generated.totalTokens(), generated.responseId(), now
         );
+        attemptRepository.findByAttemptId(prepared.attemptId()).ifPresent(attempt -> {
+            attempt.complete(generated.responseId(), now);
+            attemptRepository.save(attempt);
+        });
         dialogueTurnRepository.save(turn);
-        return toResponse(turn, playerId, false, demo);
+        return toResponse(turn, playerId, false, demo, providerMs, prepared.retrievalMs());
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void fail(UUID turnId, UUID attemptId, String code, String message) {
+    public void fail(UUID turnId, UUID attemptId, String code, String message, UUID errorId) {
         dialogueTurnRepository.findByIdForUpdate(turnId).ifPresent(turn -> {
             if (turn.matchesAttempt(attemptId)) {
-                turn.fail(code, truncate(message, 2000), Instant.now());
+                failAttempt(turn, code, message, errorId, Instant.now());
                 dialogueTurnRepository.save(turn);
             }
         });
@@ -278,13 +311,19 @@ public class DialogueTurnStore {
             throw new ResourceNotFoundException("Dialogue turn not found: " + clientTurnId);
         }
         if (turn.isExpired(Instant.now(), turnLease)) {
-            turn.fail("TURN_EXPIRED", "The processing attempt expired before completion.", Instant.now());
+            failAttempt(
+                    turn, "TURN_EXPIRED", "The processing attempt expired before completion.", null, Instant.now()
+            );
             dialogueTurnRepository.save(turn);
         }
+        List<DialogueTurnAttemptResponse> attempts = attemptRepository
+                .findAllByDialogueTurn_IdOrderByAttemptNumberAsc(turn.getId()).stream()
+                .map(this::toAttemptResponse)
+                .toList();
         return new DialogueTurnStatusResponse(
                 turn.getId(), turn.getClientTurnId(), turn.getStatus().name(), turn.getAttemptCount(),
-                turn.getFailureCode(), turn.getFailureMessage(), turn.getProcessingStartedAt(),
-                turn.getCompletedAt(), turn.getFailedAt()
+                turn.getFailureCode(), turn.getFailureMessage(), turn.getFailureErrorId(), turn.getProcessingStartedAt(),
+                turn.getCompletedAt(), turn.getFailedAt(), attempts
         );
     }
 
@@ -303,9 +342,30 @@ public class DialogueTurnStore {
                 session, character, conversation, playerText, turn.getPresentedEvidenceKey()
         );
         PreparedData rendered = render(data, session, character, conversation);
+        turn.getPlayerMessage().replaceInputContext(rendered.inputContext());
+        messageRepository.save(turn.getPlayerMessage());
         turn.retry(session.getContextRevision(), rendered.retrievedEvidence(), UUID.randomUUID(), now);
         dialogueTurnRepository.save(turn);
+        attemptRepository.save(new DialogueTurnAttempt(turn));
         return toPreparedTurn(turn, rendered, session.getId());
+    }
+
+    private void failAttempt(DialogueTurn turn, String code, String message, UUID errorId, Instant now) {
+        String safeMessage = truncate(message, 2000);
+        turn.fail(code, safeMessage, errorId, now);
+        attemptRepository.findByAttemptId(turn.getCurrentAttemptId()).ifPresent(attempt -> {
+            attempt.fail(code, safeMessage, errorId, now);
+            attemptRepository.save(attempt);
+        });
+    }
+
+    private DialogueTurnAttemptResponse toAttemptResponse(DialogueTurnAttempt attempt) {
+        return new DialogueTurnAttemptResponse(
+                attempt.getAttemptId(), attempt.getAttemptNumber(), attempt.getExpectedContextRevision(),
+                attempt.getStatus().name(), attempt.getFailureCode(), attempt.getFailureMessage(),
+                attempt.getFailureErrorId(), attempt.getProviderResponseId(), attempt.getProcessingStartedAt(),
+                attempt.getCompletedAt(), attempt.getFailedAt()
+        );
     }
 
     private PreparedData prepareData(
@@ -322,6 +382,7 @@ public class DialogueTurnStore {
                 session, character, playerText, presentation.allPresentedReferences()
         );
         DialogueMode mode = DialogueMode.forCharacter(character);
+        long retrievalStartedAt = System.nanoTime();
         List<String> retrievedEvidence = mode == DialogueMode.CASE_ASSISTANT
                 ? evidenceRetrievalService.retrieve(session, playerText).stream()
                         .map(EvidenceRetrievalService.EvidenceMatch::evidenceKey).toList()
@@ -329,6 +390,9 @@ public class DialogueTurnStore {
         List<AuthorizedPromptContext.InterviewExcerpt> interviewExcerpts = mode == DialogueMode.CASE_ASSISTANT
                 ? interviewRetrievalService.retrieve(session, conversation, playerText)
                 : List.of();
+        double retrievalMs = mode == DialogueMode.CASE_ASSISTANT
+                ? elapsedMilliseconds(retrievalStartedAt)
+                : 0;
         Map<String, Object> inputContext = new LinkedHashMap<>();
         if (presentation.currentEvidence() != null) {
             inputContext.put("presentedEvidenceKey", presentation.currentEvidence().getKey());
@@ -339,7 +403,8 @@ public class DialogueTurnStore {
         inputContext.put("revealableFactKeys", disclosure.revealableFactKeys());
         inputContext.put("revealableEventKeys", disclosure.revealableEventKeys());
         return new PreparedData(
-                presentation, disclosure, retrievedEvidence, interviewExcerpts, inputContext, null, null, null
+                presentation, disclosure, retrievedEvidence, interviewExcerpts, inputContext,
+                retrievalMs, null, null, null
         );
     }
 
@@ -354,20 +419,38 @@ public class DialogueTurnStore {
                 data.presentation(), data.disclosure()
         );
         PromptRenderer.RenderedPrompt prompt = promptRenderer.render(context);
+        AuthorizedPromptContext budgetedContext = prompt.authorizedContext();
+        List<String> includedRetrievedEvidence = budgetedContext instanceof AuthorizedPromptContext.CaseAssistantContext assistant
+                ? assistant.retrievedEvidence().stream().map(AuthorizedPromptContext.EvidenceEntry::key).toList()
+                : List.of();
+        List<String> includedInterviewMessages = budgetedContext instanceof AuthorizedPromptContext.CaseAssistantContext assistant
+                ? assistant.interviewExcerpts().stream().map(item -> item.messageId().toString()).toList()
+                : List.of();
+        Map<String, Object> renderedInputContext = new LinkedHashMap<>(data.inputContext());
+        renderedInputContext.put("retrievedEvidenceKeys", includedRetrievedEvidence);
+        renderedInputContext.put("retrievedInterviewMessageIds", includedInterviewMessages);
         return new PreparedData(
-                data.presentation(), data.disclosure(), data.retrievedEvidence(), data.interviewExcerpts(),
-                data.inputContext(), prompt, allowedFactKeys(context, data.disclosure()), allowedSourceIds(context)
+                data.presentation(), data.disclosure(), includedRetrievedEvidence, data.interviewExcerpts(),
+                Map.copyOf(renderedInputContext), data.retrievalMs(), prompt, allowedFactKeys(budgetedContext),
+                allowedSourceIds(budgetedContext)
         );
     }
 
     private PreparedTurn toPreparedTurn(DialogueTurn turn, PreparedData data, UUID gameId) {
-        LlmRequest request = new LlmRequest(
-                data.prompt().instructions(),
-                data.prompt().messages(),
-                maxOutputTokens,
-                "detective_character_reply",
-                DialogueResponseContract.schema(),
-                gameId.toString()
+        LlmRequest request = requestFactory.create(
+                data.prompt(),
+                turn.getGameSession().getStoryVersion().getId(),
+                DialogueMode.forCharacter(turn.getCharacter()),
+                turn.getCharacter().getKey(),
+                turn.getGameSession().getPlayer().getId()
+        );
+        PromptDiagnostics diagnostics = data.prompt().diagnostics();
+        LOGGER.info(
+                "dialogue_prompt_compiled promptVersion={} mode={} turnId={} sections={} factKeys={} "
+                        + "eventKeys={} sourceIds={} promptCharacters={}",
+                request.promptVersion(), diagnostics.mode(), turn.getId(), diagnostics.sectionNames(),
+                diagnostics.factKeys(), diagnostics.eventKeys(), diagnostics.sourceIds(),
+                diagnostics.totalCharacters()
         );
         return new PreparedTurn(
                 turn.getId(),
@@ -378,7 +461,8 @@ public class DialogueTurnStore {
                 data.allowedFactKeys(),
                 data.allowedSourceIds(),
                 data.disclosure().revealableFactKeys(),
-                data.presentation().currentPresentedReferences()
+                data.presentation().currentPresentedReferences(),
+                data.retrievalMs()
         );
     }
 
@@ -400,16 +484,25 @@ public class DialogueTurnStore {
             throw conflict("TURN_NOT_COMPLETED", turn, "This dialogue turn has no completed response.");
         }
         boolean demo = "local-demo".equals(response.getModel());
-        return toResponse(turn, playerId, replayed, demo);
+        return toResponse(turn, playerId, replayed, demo, 0, 0);
     }
 
-    private ChatResponse toResponse(DialogueTurn turn, UUID playerId, boolean replayed, boolean demo) {
+    private ChatResponse toResponse(
+            DialogueTurn turn,
+            UUID playerId,
+            boolean replayed,
+            boolean demo,
+            double providerMs,
+            double retrievalMs
+    ) {
         Message response = turn.getCharacterMessage();
         int promptTokens = response.getPromptTokens() == null ? 0 : response.getPromptTokens();
         int completionTokens = response.getCompletionTokens() == null ? 0 : response.getCompletionTokens();
         int totalTokens = turn.getTotalTokens() == null
                 ? promptTokens + completionTokens
                 : turn.getTotalTokens();
+        int cacheHitTokens = Math.min(promptTokens, response.getCachedInputTokens());
+        int cacheMissTokens = Math.max(0, promptTokens - cacheHitTokens);
         GameStateResponse state = gameSessionService.getGame(turn.getGameSession().getId(), playerId);
         return new ChatResponse(
                 turn.getId(),
@@ -419,7 +512,12 @@ public class DialogueTurnStore {
                 demo,
                 state.caseSolved(),
                 turn.shouldCompact(),
-                new LlmUsageResponse(promptTokens, completionTokens, totalTokens, 0, promptTokens),
+                new LlmUsageResponse(
+                        promptTokens, completionTokens, totalTokens,
+                        cacheHitTokens, cacheMissTokens, response.getCacheWriteTokens()
+                ),
+                Math.max(0, providerMs),
+                Math.max(0, retrievalMs),
                 turn.getRetrievedEvidenceKeys(),
                 toConversation(turn.getConversation()),
                 state
@@ -454,9 +552,22 @@ public class DialogueTurnStore {
         return List.copyOf(recorded);
     }
 
-    private boolean isExplicitConfession(GameSession session, DetectiveCharacter character, String reply) {
+    boolean isExplicitConfession(
+            GameSession session,
+            DetectiveCharacter character,
+            DialogueResponseContract.DialogueResponse response,
+            String reply
+    ) {
         Map<String, Object> solution = session.getStoryVersion().getSolution();
         if (!character.getKey().equals(String.valueOf(solution.getOrDefault("culpritRoleId", "")))) return false;
+        if (!"CONFESS".equals(response.intent())) return false;
+        Map<String, Object> condition = stringMap(solution.get("confessionCondition"));
+        if (!conditionEvaluator.isSupported(condition)
+                || !conditionEvaluator.matches(condition, stateFactory.load(session), GameEvent.command(
+                        "PROCESS_MESSAGE", character.getKey(), reply
+                ))) {
+            return false;
+        }
         List<String> verbs = stringList(solution.get("confessionVerbs"));
         List<String> victims = stringList(solution.get("victimAliases"));
         for (String sentence : reply.toLowerCase(Locale.ROOT).split("(?<=[.!?])\\s+|\\R+")) {
@@ -469,12 +580,18 @@ public class DialogueTurnStore {
         return false;
     }
 
-    private Set<String> allowedFactKeys(
-            AuthorizedPromptContext context, DisclosurePolicy.DisclosureDecision disclosure
-    ) {
-        if (context.mode() == DialogueMode.CHARACTER) return disclosure.revealableFactKeys();
-        return context.facts().stream().map(AuthorizedPromptContext.FactEntry::key)
+    Set<String> allowedFactKeys(AuthorizedPromptContext context) {
+        return context.facts().stream()
+                .filter(AuthorizedPromptContext.FactEntry::mayReveal)
+                .map(AuthorizedPromptContext.FactEntry::key)
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    private Map<String, Object> stringMap(Object raw) {
+        if (!(raw instanceof Map<?, ?> values)) return Map.of();
+        Map<String, Object> result = new LinkedHashMap<>();
+        values.forEach((key, value) -> result.put(String.valueOf(key), value));
+        return Map.copyOf(result);
     }
 
     private Set<String> allowedSourceIds(AuthorizedPromptContext context) {
@@ -561,6 +678,10 @@ public class DialogueTurnStore {
         return value == null || value.isBlank() ? null : value.trim();
     }
 
+    private double elapsedMilliseconds(long startedAt) {
+        return Math.max(0, System.nanoTime() - startedAt) / 1_000_000.0;
+    }
+
     private String truncate(String value, int limit) {
         if (value == null) return null;
         return value.length() <= limit ? value : value.substring(0, limit);
@@ -589,7 +710,8 @@ public class DialogueTurnStore {
             Set<String> allowedFactKeys,
             Set<String> allowedSourceIds,
             Set<String> revealableFactKeys,
-            Set<String> currentPresentedReferences
+            Set<String> currentPresentedReferences,
+            double retrievalMs
     ) {
         public PreparedTurn {
             allowedFactKeys = Set.copyOf(allowedFactKeys);
@@ -605,6 +727,7 @@ public class DialogueTurnStore {
             List<String> retrievedEvidence,
             List<AuthorizedPromptContext.InterviewExcerpt> interviewExcerpts,
             Map<String, Object> inputContext,
+            double retrievalMs,
             PromptRenderer.RenderedPrompt prompt,
             Set<String> allowedFactKeys,
             Set<String> allowedSourceIds

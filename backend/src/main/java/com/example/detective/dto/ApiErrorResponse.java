@@ -9,6 +9,7 @@ public record ApiErrorResponse(
         String error,
         String message,
         String code,
-        UUID turnId
+        UUID turnId,
+        UUID errorId
 ) {
 }

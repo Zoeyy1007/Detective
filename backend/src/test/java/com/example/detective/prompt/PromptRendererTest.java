@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.example.detective.exception.InvalidGameCommandException;
 
+import com.example.detective.config.LlmProperties;
 import com.example.detective.llm.LlmMessage;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -17,7 +18,7 @@ class PromptRendererTest {
     void rendersStablePolicyBeforeStoryAndDynamicContext() {
         PromptRenderer renderer = new PromptRenderer(
                 resource("PLATFORM POLICY"), resource("CHARACTER POLICY"), resource("ASSISTANT POLICY"),
-                new CharacterPromptRenderer(), new CaseAssistantPromptRenderer()
+                new CharacterPromptRenderer(), new CaseAssistantPromptRenderer(), budgeter(120_000)
         );
         AuthorizedPromptContext context = new AuthorizedPromptContext.CaseAssistantContext(
                 "STORY POLICY",
@@ -59,13 +60,28 @@ class PromptRendererTest {
 
     @Test
     void rejectsAnAggregatePromptThatExceedsTheContextBudget() {
-        assertThatThrownBy(() -> new PromptRenderer.RenderedPrompt(
-                "x".repeat(120_001), List.of()
-        )).isInstanceOf(InvalidGameCommandException.class)
-                .hasMessageContaining("too large");
+        PromptRenderer renderer = new PromptRenderer(
+                resource("PLATFORM POLICY"), resource("CHARACTER POLICY"), resource("ASSISTANT POLICY"),
+                new CharacterPromptRenderer(), new CaseAssistantPromptRenderer(), budgeter(100)
+        );
+        AuthorizedPromptContext context = new AuthorizedPromptContext.CharacterContext(
+                "x".repeat(101), "", new AuthorizedPromptContext.Persona("Witness", "", "", "", ""),
+                List.of(), List.of(), null, List.of(), List.of(), ConversationMemory.empty(),
+                List.of(new LlmMessage("user", "current"))
+        );
+
+        assertThatThrownBy(() -> renderer.render(context))
+                .isInstanceOf(InvalidGameCommandException.class)
+                .hasMessageContaining("mandatory dialogue context");
     }
 
     private ByteArrayResource resource(String value) {
         return new ByteArrayResource(value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private PromptBudgeter budgeter(int maximum) {
+        LlmProperties properties = new LlmProperties();
+        properties.setMaxContextCharacters(maximum);
+        return new PromptBudgeter(properties);
     }
 }

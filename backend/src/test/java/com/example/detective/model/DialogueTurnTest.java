@@ -21,7 +21,9 @@ class DialogueTurnTest {
         assertThat(turn.isExpired(started.plusSeconds(119), Duration.ofSeconds(120))).isFalse();
         assertThat(turn.isExpired(started.plusSeconds(120), Duration.ofSeconds(120))).isTrue();
 
-        turn.fail("TURN_EXPIRED", "expired", started.plusSeconds(120));
+        UUID errorId = UUID.randomUUID();
+        turn.fail("TURN_EXPIRED", "expired", errorId, started.plusSeconds(120));
+        assertThat(turn.getFailureErrorId()).isEqualTo(errorId);
         UUID retryAttempt = UUID.randomUUID();
         turn.retry(8, List.of("record-2"), retryAttempt, started.plusSeconds(121));
 
@@ -30,6 +32,7 @@ class DialogueTurnTest {
         assertThat(turn.matchesAttempt(firstAttempt)).isFalse();
         assertThat(turn.matchesAttempt(retryAttempt)).isTrue();
         assertThat(turn.getRetrievedEvidenceKeys()).containsExactly("record-2");
+        assertThat(turn.getFailureErrorId()).isNull();
     }
 
     @Test

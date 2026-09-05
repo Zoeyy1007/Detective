@@ -6,6 +6,7 @@ export type ProviderUsage = {
   totalTokens: number;
   cacheHitTokens: number;
   cacheMissTokens: number;
+  cacheWriteTokens: number;
 };
 
 export type UsageBucket = ProviderUsage & { requests: number };
@@ -22,6 +23,7 @@ export const EMPTY_USAGE: ProviderUsage = {
   totalTokens: 0,
   cacheHitTokens: 0,
   cacheMissTokens: 0,
+  cacheWriteTokens: 0,
 };
 
 const emptyBucket = (): UsageBucket => ({ ...EMPTY_USAGE, requests: 0 });
@@ -38,6 +40,7 @@ export function addUsageMetrics(current: UsageMetrics, roleId: RoleId, usage: Pr
     totalTokens: (bucket?.totalTokens ?? 0) + usage.totalTokens,
     cacheHitTokens: (bucket?.cacheHitTokens ?? 0) + usage.cacheHitTokens,
     cacheMissTokens: (bucket?.cacheMissTokens ?? 0) + usage.cacheMissTokens,
+    cacheWriteTokens: (bucket?.cacheWriteTokens ?? 0) + (usage.cacheWriteTokens ?? 0),
   });
 
   return {

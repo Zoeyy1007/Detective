@@ -1,5 +1,6 @@
 package com.example.detective.service;
 
+import com.example.detective.config.LlmProperties;
 import com.example.detective.model.Conversation;
 import com.example.detective.model.DetectiveCharacter;
 import com.example.detective.model.GameSession;
@@ -22,18 +23,18 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class InterviewRetrievalService {
-    private static final int RESULT_LIMIT = 24;
-    private static final int EXCERPT_LIMIT = 2_000;
-
     private final ConversationRepository conversationRepository;
     private final MessageRepository messageRepository;
+    private final int resultLimit;
 
     public InterviewRetrievalService(
             ConversationRepository conversationRepository,
-            MessageRepository messageRepository
+            MessageRepository messageRepository,
+            LlmProperties properties
     ) {
         this.conversationRepository = conversationRepository;
         this.messageRepository = messageRepository;
+        this.resultLimit = Math.max(1, properties.getInterviewResultLimit());
     }
 
     public List<AuthorizedPromptContext.InterviewExcerpt> retrieve(
@@ -56,7 +57,7 @@ public class InterviewRetrievalService {
                         new AuthorizedPromptContext.InterviewExcerpt(
                                 character.getKey(), character.getName(), message.getId(),
                                 "PLAYER".equals(message.getRole()) ? "PLAYER_CLAIM" : "WITNESS_TESTIMONY",
-                                truncate(message.getContent())
+                                message.getContent()
                         ),
                         score,
                         message.getCreatedAt()
@@ -66,7 +67,7 @@ public class InterviewRetrievalService {
         return candidates.stream()
                 .sorted(Comparator.comparingInt(ScoredExcerpt::score).reversed()
                         .thenComparing(ScoredExcerpt::createdAt, Comparator.nullsLast(Comparator.reverseOrder())))
-                .limit(RESULT_LIMIT)
+                .limit(resultLimit)
                 .map(ScoredExcerpt::excerpt)
                 .toList();
     }
@@ -82,11 +83,6 @@ public class InterviewRetrievalService {
         return terms.stream()
                 .mapToInt(term -> (identity.contains(term) ? 10 : 0) + (content.contains(term) ? 2 : 0))
                 .sum();
-    }
-
-    private String truncate(String value) {
-        if (value == null || value.length() <= EXCERPT_LIMIT) return value;
-        return value.substring(0, EXCERPT_LIMIT) + " [excerpt truncated]";
     }
 
     private record ScoredExcerpt(

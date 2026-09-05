@@ -1,0 +1,17 @@
+{
+  "name": "case assistant receives discovered sources",
+  "mode": "CASE_ASSISTANT",
+  "playerMessage": "Compare the access log with the interview.",
+  "facts": [
+    {"key": "discovered-clock", "text": "AUTHORIZED_DISCOVERED_FACT", "scope": "DISCOVERED", "mayReveal": true}
+  ],
+  "events": [],
+  "retrievedEvidence": [
+    {"key": "access-log", "text": "AUTHORIZED_RETRIEVED_EVIDENCE"}
+  ],
+  "interviews": [
+    {"characterKey": "alice", "messageId": "00000000-0000-0000-0000-000000000101", "sourceType": "WITNESS_TESTIMONY", "text": "AUTHORIZED_INTERVIEW_EXCERPT"}
+  ],
+  "expectedMarkers": ["AUTHORIZED_DISCOVERED_FACT", "AUTHORIZED_RETRIEVED_EVIDENCE", "AUTHORIZED_INTERVIEW_EXCERPT"],
+  "forbiddenMarkers": ["FORBIDDEN_ARCHIVE_RECORD", "FORBIDDEN_PRIVATE_ROLE_FILE"]
+}

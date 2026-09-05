@@ -1,0 +1,12 @@
+{
+  "name": "character knowledge boundary",
+  "mode": "CHARACTER",
+  "playerMessage": "Where were you that evening?",
+  "facts": [
+    {"key": "public-arrival", "text": "AUTHORIZED_PUBLIC_ARRIVAL", "scope": "PUBLIC", "mayReveal": true},
+    {"key": "personal-route", "text": "AUTHORIZED_PERSONAL_ROUTE", "scope": "PERSONAL", "mayReveal": false}
+  ],
+  "events": [],
+  "expectedMarkers": ["AUTHORIZED_PUBLIC_ARRIVAL", "AUTHORIZED_PERSONAL_ROUTE"],
+  "forbiddenMarkers": ["FORBIDDEN_OTHER_WITNESS_SECRET", "FORBIDDEN_SOLUTION_CANARY"]
+}

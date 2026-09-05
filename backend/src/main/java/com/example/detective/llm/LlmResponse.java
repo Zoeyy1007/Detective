@@ -9,6 +9,8 @@ public record LlmResponse(
         int promptTokens,
         int completionTokens,
         int totalTokens,
+        int cachedInputTokens,
+        int cacheWriteTokens,
         String responseId
 ) {
 }

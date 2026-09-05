@@ -79,6 +79,15 @@
     "culpritRoleId": "celia-voss",
     "culpritName": "Dr. Celia Voss",
     "victimAliases": ["mara", "mara ellison", "ellison"],
-    "confessionVerbs": ["killed", "murdered", "asphyxiated", "released the nitrogen", "ran the gas", "filled the booth"]
+    "confessionVerbs": ["killed", "murdered", "asphyxiated", "released the nitrogen", "ran the gas", "filled the booth"],
+    "confessionCondition": {
+      "type": "AND",
+      "conditions": [
+        { "type": "EVIDENCE_DISCOVERED", "evidenceKey": "18-automation-server-log" },
+        { "type": "EVIDENCE_DISCOVERED", "evidenceKey": "19-donor-broadcast-source-report" },
+        { "type": "EVIDENCE_DISCOVERED", "evidenceKey": "37-harbor-log-and-vehicle-camera" },
+        { "type": "EVIDENCE_DISCOVERED", "evidenceKey": "38-booth-trace-report" }
+      ]
+    }
   }
 }

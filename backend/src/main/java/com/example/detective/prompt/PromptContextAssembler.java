@@ -1,5 +1,6 @@
 package com.example.detective.prompt;
 
+import com.example.detective.config.LlmProperties;
 import com.example.detective.llm.LlmMessage;
 import com.example.detective.model.CharacterFact;
 import com.example.detective.model.Conversation;
@@ -35,9 +36,6 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class PromptContextAssembler {
-    private static final int RECENT_MESSAGE_LIMIT = 12;
-    private static final int EVIDENCE_CONTENT_LIMIT = 6_000;
-
     private final CharacterFactRepository characterFactRepository;
     private final FactRepository factRepository;
     private final TimelineEventRepository timelineEventRepository;
@@ -47,6 +45,7 @@ public class PromptContextAssembler {
     private final SessionFactRepository sessionFactRepository;
     private final MessageRepository messageRepository;
     private final ConversationSummaryRepository summaryRepository;
+    private final int recentMessageLimit;
 
     public PromptContextAssembler(
             CharacterFactRepository characterFactRepository,
@@ -57,7 +56,8 @@ public class PromptContextAssembler {
             SessionEvidenceRepository sessionEvidenceRepository,
             SessionFactRepository sessionFactRepository,
             MessageRepository messageRepository,
-            ConversationSummaryRepository summaryRepository
+            ConversationSummaryRepository summaryRepository,
+            LlmProperties properties
     ) {
         this.characterFactRepository = characterFactRepository;
         this.factRepository = factRepository;
@@ -68,6 +68,7 @@ public class PromptContextAssembler {
         this.sessionFactRepository = sessionFactRepository;
         this.messageRepository = messageRepository;
         this.summaryRepository = summaryRepository;
+        this.recentMessageLimit = Math.max(1, properties.getRecentMessageLimit());
     }
 
     public AuthorizedPromptContext assemble(
@@ -245,13 +246,8 @@ public class PromptContextAssembler {
     private AuthorizedPromptContext.EvidenceEntry evidenceEntry(Evidence evidence) {
         return evidence == null ? null : new AuthorizedPromptContext.EvidenceEntry(
                 evidence.getKey(), evidence.getTitle(), evidence.getDescription(),
-                truncate(evidence.getContentMarkdown(), EVIDENCE_CONTENT_LIMIT)
+                evidence.getContentMarkdown()
         );
-    }
-
-    private String truncate(String value, int limit) {
-        if (value == null || value.length() <= limit) return value;
-        return value.substring(0, limit) + "\n[record truncated to fit the dialogue context]";
     }
 
     private List<LlmMessage> recentMessages(Conversation conversation, ConversationSummary summary) {
@@ -266,7 +262,7 @@ public class PromptContextAssembler {
             }
         }
         int firstMessage = covered == null
-                ? Math.max(0, all.size() - RECENT_MESSAGE_LIMIT)
+                ? Math.max(0, all.size() - recentMessageLimit)
                 : start;
         return all.subList(firstMessage, all.size()).stream()
                 .filter(message -> !"SYSTEM".equals(message.getRole()))

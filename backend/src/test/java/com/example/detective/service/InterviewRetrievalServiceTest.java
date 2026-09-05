@@ -6,6 +6,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.example.detective.config.LlmProperties;
 import com.example.detective.model.Conversation;
 import com.example.detective.model.DetectiveCharacter;
 import com.example.detective.model.GameSession;
@@ -20,7 +21,9 @@ import org.junit.jupiter.api.Test;
 class InterviewRetrievalServiceTest {
     private final ConversationRepository conversations = mock(ConversationRepository.class);
     private final MessageRepository messages = mock(MessageRepository.class);
-    private final InterviewRetrievalService service = new InterviewRetrievalService(conversations, messages);
+    private final InterviewRetrievalService service = new InterviewRetrievalService(
+            conversations, messages, new LlmProperties()
+    );
 
     @Test
     void returnsRelevantWitnessTestimonyAndPlayerClaimsWithProvenance() {
@@ -50,7 +53,7 @@ class InterviewRetrievalServiceTest {
     }
 
     @Test
-    void truncatesLargeRetrievedMessagesBeforePromptAssembly() {
+    void keepsRetrievedMessagesWholeForThePromptBudgeter() {
         GameSession session = mock(GameSession.class);
         UUID sessionId = UUID.randomUUID();
         when(session.getId()).thenReturn(sessionId);
@@ -66,7 +69,7 @@ class InterviewRetrievalServiceTest {
                 session, active, "terminal"
         ).getFirst();
 
-        assertThat(excerpt.content()).hasSizeLessThanOrEqualTo(2_021).endsWith("[excerpt truncated]");
+        assertThat(excerpt.content()).isEqualTo("terminal " + "x".repeat(3_000));
     }
 
     private Conversation conversation(String key, String type) {

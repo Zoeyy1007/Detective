@@ -1,6 +1,6 @@
 # Architecture Limitations and Performance Notes
 
-This document reflects design phases 1–6 as of September 4, 2026.
+This document reflects design phases 1–7 as of September 4, 2026.
 
 ## Authority boundaries
 
@@ -21,9 +21,15 @@ Model credentials now live only in the Java runtime configuration. The ignored l
 - The Case Assistant uses lexical evidence selection and bounded witness exchanges; embeddings are intentionally not added.
 - Conversation summaries use bounded, source-aware memory entries for player messages, speaker statements, open questions, and discussed topics. Player messages remain unverified, and game facts remain separate so compaction cannot erase or create game state; legacy deterministic digests remain readable during migration.
 - One dialogue turn may be pending per game. Pending attempts are leased rather than queued; another request receives a conflict and the browser retries with the same client turn UUID. Expired attempts can be retried with a new server attempt UUID.
+- Failed-turn retries intentionally use the latest authorized context and replace the player message's stored input-context snapshot. A normalized attempt ledger retains each attempt's context revision, lifecycle timestamps, provider response ID, and safe failure/correlation fields.
 - Game context revisions advance only for prompt-relevant state or conversation changes. Audit-only events do not invalidate an in-flight response.
+- Conversation GETs are read-only and return 404 for a character whose conversation has not been created by a message or import.
 - Structured response bookkeeping is fail-closed for unauthorized fact/source identifiers. Natural-language correctness still depends on prompt isolation and model behavior and cannot be mechanically guaranteed.
-- Retrieval is lexical and size-bounded. Oversized aggregate prompts are rejected rather than silently dropping security policy sections.
+- Explicit confession resolution is additionally gated by structured `CONFESS` intent and an author-configured server-side game-state condition; absent or invalid conditions cannot solve a case.
+- Retrieval is lexical and size-bounded. A deterministic character budget removes whole optional retrieval/history records in priority order while retaining security policy, story/persona, disclosure constraints, normalized knowledge, current evidence, and the current player message. Requests are rejected if mandatory context alone exceeds the configured budget. The character budget is conservative and deterministic but is not a model-specific tokenizer.
+- Provider requests use a stable prompt cache key per prompt version, story version, dialogue mode, and character, plus a separate hashed player safety identifier. PostgreSQL-owned context remains authoritative; provider response chaining is not used.
+- Cached-input and cache-write token counts are persisted and exposed. Provider and retrieval latency are emitted for newly completed turns; replayed responses report zero because those operations were not repeated.
+- Game creation, game commands, and dialogue turns use separate client UUID namespaces for idempotency. Server attempt UUIDs and failure correlation UUIDs are generated independently. Reusing an idempotency UUID with a different payload is rejected.
 - Browser transcript caches are last-writer-wins across tabs, though the server transcript remains authoritative after reload.
 
 ## Rule engine

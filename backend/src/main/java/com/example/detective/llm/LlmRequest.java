@@ -9,10 +9,15 @@ public record LlmRequest(
         int maxOutputTokens,
         String schemaName,
         Map<String, Object> outputSchema,
-        String safetyIdentifier
+        String promptCacheKey,
+        String safetyIdentifier,
+        String reasoningEffort,
+        String promptVersion,
+        Map<String, String> metadata
 ) {
     public LlmRequest {
         input = List.copyOf(input);
         outputSchema = outputSchema == null ? Map.of() : Map.copyOf(outputSchema);
+        metadata = metadata == null ? Map.of() : Map.copyOf(metadata);
     }
 }

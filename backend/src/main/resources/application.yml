@@ -34,6 +34,13 @@ app:
     turn-lease-seconds: ${LLM_TURN_LEASE_SECONDS:120}
     compaction-threshold: ${LLM_COMPACTION_THRESHOLD:16}
     messages-to-keep: ${LLM_MESSAGES_TO_KEEP:8}
+    prompt-version: ${LLM_PROMPT_VERSION:dialogue-v1}
+    reasoning-effort: ${LLM_REASONING_EFFORT:low}
+    max-context-characters: ${LLM_MAX_CONTEXT_CHARACTERS:120000}
+    recent-message-limit: ${LLM_RECENT_MESSAGE_LIMIT:12}
+    evidence-result-limit: ${LLM_EVIDENCE_RESULT_LIMIT:5}
+    broad-evidence-result-limit: ${LLM_BROAD_EVIDENCE_RESULT_LIMIT:12}
+    interview-result-limit: ${LLM_INTERVIEW_RESULT_LIMIT:24}
 
 management:
   endpoints:

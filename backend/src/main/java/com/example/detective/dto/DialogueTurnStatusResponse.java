@@ -2,6 +2,7 @@ package com.example.detective.dto;
 
 import java.time.Instant;
 import java.util.UUID;
+import java.util.List;
 
 public record DialogueTurnStatusResponse(
         UUID turnId,
@@ -10,8 +11,10 @@ public record DialogueTurnStatusResponse(
         int attemptCount,
         String failureCode,
         String failureMessage,
+        UUID errorId,
         Instant processingStartedAt,
         Instant completedAt,
-        Instant failedAt
+        Instant failedAt,
+        List<DialogueTurnAttemptResponse> attempts
 ) {
 }

@@ -1,5 +1,7 @@
 package com.example.detective.llm;
 
+import com.example.detective.config.LlmProperties;
+import com.example.detective.exception.InvalidModelResponseException;
 import com.example.detective.exception.LlmProviderException;
 import java.io.IOException;
 import java.net.URI;
@@ -11,7 +13,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
@@ -25,14 +26,10 @@ public class OpenAiLlmClient implements LlmClient {
     private final HttpClient httpClient;
     private final JsonMapper json = JsonMapper.builder().build();
 
-    public OpenAiLlmClient(
-            @Value("${app.llm.api-key:}") String apiKey,
-            @Value("${app.llm.base-url:https://api.openai.com/v1}") String baseUrl,
-            @Value("${app.llm.model:gpt-5.6-luna}") String model
-    ) {
-        this.apiKey = apiKey == null ? "" : apiKey.trim();
-        this.baseUrl = baseUrl.replaceAll("/+$", "");
-        this.model = model;
+    public OpenAiLlmClient(LlmProperties properties) {
+        this.apiKey = properties.getApiKey() == null ? "" : properties.getApiKey().trim();
+        this.baseUrl = properties.getBaseUrl().replaceAll("/+$", "");
+        this.model = properties.getModel();
         this.httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(20)).build();
     }
 
@@ -41,6 +38,46 @@ public class OpenAiLlmClient implements LlmClient {
         if (!isAvailable()) {
             throw new LlmProviderException("No language-model API key is configured on the Java backend.");
         }
+        Map<String, Object> body = requestBody(request);
+
+        try {
+            HttpRequest httpRequest = HttpRequest.newBuilder(URI.create(baseUrl + "/responses"))
+                    .timeout(Duration.ofSeconds(90))
+                    .header("Authorization", "Bearer " + apiKey)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))
+                    .build();
+            HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
+            JsonNode payload;
+            try {
+                payload = json.readTree(response.body());
+            } catch (RuntimeException exception) {
+                if (response.statusCode() >= 200 && response.statusCode() < 300) {
+                    throw new InvalidModelResponseException(
+                            "The language-model provider returned an invalid response body.", exception
+                    );
+                }
+                throw new LlmProviderException(
+                        "The language-model provider returned an unreadable error response.", exception
+                );
+            }
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                String message = payload.path("error").path("message").asText("Language-model provider request failed.");
+                throw new LlmProviderException(message);
+            }
+            return parseSuccessfulResponse(payload, request);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new LlmProviderException("The language-model request was interrupted.", exception);
+        } catch (IOException | RuntimeException exception) {
+            if (exception instanceof LlmProviderException providerException) {
+                throw providerException;
+            }
+            throw new LlmProviderException("Could not complete the language-model request.", exception);
+        }
+    }
+
+    Map<String, Object> requestBody(LlmRequest request) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", model);
         body.put("instructions", request.instructions());
@@ -49,10 +86,16 @@ public class OpenAiLlmClient implements LlmClient {
         )).toList());
         body.put("store", false);
         body.put("max_output_tokens", request.maxOutputTokens());
-        body.put("reasoning", Map.of("effort", "low"));
-        body.put("safety_identifier", request.safetyIdentifier().substring(
-                0, Math.min(64, request.safetyIdentifier().length())
-        ));
+        body.put("reasoning", Map.of("effort", request.reasoningEffort()));
+        if (request.promptCacheKey() != null && !request.promptCacheKey().isBlank()) {
+            body.put("prompt_cache_key", request.promptCacheKey());
+        }
+        if (request.safetyIdentifier() != null && !request.safetyIdentifier().isBlank()) {
+            body.put("safety_identifier", request.safetyIdentifier().substring(
+                    0, Math.min(64, request.safetyIdentifier().length())
+            ));
+        }
+        if (!request.metadata().isEmpty()) body.put("metadata", request.metadata());
         if (!request.outputSchema().isEmpty()) {
             body.put("text", Map.of(
                     "verbosity", "low",
@@ -66,48 +109,39 @@ public class OpenAiLlmClient implements LlmClient {
         } else {
             body.put("text", Map.of("verbosity", "low"));
         }
+        return body;
+    }
 
+    LlmResponse parseSuccessfulResponse(JsonNode payload, LlmRequest request) throws IOException {
+        String outputText = outputText(payload);
+        if (outputText.isBlank()) {
+            throw new InvalidModelResponseException("The language-model provider returned no text output.");
+        }
+        Map<String, Object> structured;
         try {
-            HttpRequest httpRequest = HttpRequest.newBuilder(URI.create(baseUrl + "/responses"))
-                    .timeout(Duration.ofSeconds(90))
-                    .header("Authorization", "Bearer " + apiKey)
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))
-                    .build();
-            HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
-            JsonNode payload = json.readTree(response.body());
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                String message = payload.path("error").path("message").asText("Language-model provider request failed.");
-                throw new LlmProviderException(message);
-            }
-            String outputText = outputText(payload);
-            if (outputText.isBlank()) {
-                throw new LlmProviderException("The language-model provider returned no text output.");
-            }
-            Map<String, Object> structured = request.outputSchema().isEmpty()
+            structured = request.outputSchema().isEmpty()
                     ? Map.of()
                     : json.readValue(outputText, new TypeReference<>() { });
-            JsonNode usage = payload.path("usage");
-            int promptTokens = usage.path("input_tokens").asInt(0);
-            int completionTokens = usage.path("output_tokens").asInt(0);
-            return new LlmResponse(
-                    outputText,
-                    structured,
-                    payload.path("model").asText(model),
-                    promptTokens,
-                    completionTokens,
-                    usage.path("total_tokens").asInt(promptTokens + completionTokens),
-                    payload.path("id").asText(null)
+        } catch (RuntimeException exception) {
+            throw new InvalidModelResponseException(
+                    "The language-model provider returned invalid structured output.", exception
             );
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new LlmProviderException("The language-model request was interrupted.", exception);
-        } catch (IOException | RuntimeException exception) {
-            if (exception instanceof LlmProviderException providerException) {
-                throw providerException;
-            }
-            throw new LlmProviderException("Could not complete the language-model request.", exception);
         }
+        JsonNode usage = payload.path("usage");
+        JsonNode inputDetails = usage.path("input_tokens_details");
+        int promptTokens = usage.path("input_tokens").asInt(0);
+        int completionTokens = usage.path("output_tokens").asInt(0);
+        return new LlmResponse(
+                outputText,
+                structured,
+                payload.path("model").asText(model),
+                promptTokens,
+                completionTokens,
+                usage.path("total_tokens").asInt(promptTokens + completionTokens),
+                inputDetails.path("cached_tokens").asInt(0),
+                inputDetails.path("cache_write_tokens").asInt(0),
+                payload.path("id").asText(null)
+        );
     }
 
     private String outputText(JsonNode payload) {

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.example.detective.config.LlmProperties;
 import com.example.detective.model.Evidence;
 import com.example.detective.model.GameSession;
 import com.example.detective.model.SessionEvidence;
@@ -15,7 +16,7 @@ import org.junit.jupiter.api.Test;
 
 class EvidenceRetrievalServiceTest {
     private final SessionEvidenceRepository repository = mock(SessionEvidenceRepository.class);
-    private final EvidenceRetrievalService service = new EvidenceRetrievalService(repository);
+    private final EvidenceRetrievalService service = new EvidenceRetrievalService(repository, new LlmProperties());
 
     @Test
     void ranksOnlyEvidenceDiscoveredInTheCurrentSession() {

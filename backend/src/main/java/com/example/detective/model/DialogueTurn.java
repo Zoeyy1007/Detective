@@ -68,6 +68,9 @@ public class DialogueTurn extends BaseEntity {
     @Column(name = "failure_message", columnDefinition = "text")
     private String failureMessage;
 
+    @Column(name = "failure_error_id")
+    private UUID failureErrorId;
+
     @Column(name = "completed_at")
     private Instant completedAt;
 
@@ -127,6 +130,7 @@ public class DialogueTurn extends BaseEntity {
     public Integer getTotalTokens() { return totalTokens; }
     public String getFailureCode() { return failureCode; }
     public String getFailureMessage() { return failureMessage; }
+    public UUID getFailureErrorId() { return failureErrorId; }
     public Instant getCompletedAt() { return completedAt; }
     public Instant getFailedAt() { return failedAt; }
     public Instant getProcessingStartedAt() { return processingStartedAt; }
@@ -169,6 +173,7 @@ public class DialogueTurn extends BaseEntity {
         attemptCount++;
         failureCode = null;
         failureMessage = null;
+        failureErrorId = null;
         failedAt = null;
         completedAt = null;
         characterMessage = null;
@@ -192,14 +197,20 @@ public class DialogueTurn extends BaseEntity {
         completedAt = now;
         failureCode = null;
         failureMessage = null;
+        failureErrorId = null;
         failedAt = null;
     }
 
     public void fail(String code, String message, Instant now) {
+        fail(code, message, null, now);
+    }
+
+    public void fail(String code, String message, UUID errorId, Instant now) {
         if (status != DialogueTurnStatus.PENDING) return;
         status = DialogueTurnStatus.FAILED;
         failureCode = code;
         failureMessage = message;
+        failureErrorId = errorId;
         failedAt = now;
     }
 

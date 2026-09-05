@@ -1,0 +1,20 @@
+## Platform dialogue policy
+## Case Assistant dialogue policy
+## Story dialogue instructions
+## Publicly known story facts
+## Assigned assistant role
+## Name
+## Role file
+## Personality
+## Private background
+## Personal timeline
+## Known normalized facts
+## Known timeline events
+## Evidence explicitly presented by the player
+## Evidence previously discussed with you
+## Retrieved currently unlocked evidence
+## Retrieved witness exchanges
+## Conversation memory
+## Open questions
+## Discussed topics
+## Response bookkeeping

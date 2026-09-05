@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.example.detective.config.LlmProperties;
 import com.example.detective.model.Conversation;
 import com.example.detective.model.ConversationSummary;
 import com.example.detective.model.Message;
@@ -20,7 +21,14 @@ import org.mockito.ArgumentCaptor;
 class ConversationMemoryServiceTest {
     private final MessageRepository messages = mock(MessageRepository.class);
     private final ConversationSummaryRepository summaries = mock(ConversationSummaryRepository.class);
-    private final ConversationMemoryService service = new ConversationMemoryService(messages, summaries, 4, 2);
+    private final ConversationMemoryService service = new ConversationMemoryService(messages, summaries, properties());
+
+    private static LlmProperties properties() {
+        LlmProperties properties = new LlmProperties();
+        properties.setCompactionThreshold(4);
+        properties.setMessagesToKeep(2);
+        return properties;
+    }
 
     @Test
     void compactsCoveredTurnsIntoSourceAwareMemoryAndKeepsPlayerTextUnverified() {
