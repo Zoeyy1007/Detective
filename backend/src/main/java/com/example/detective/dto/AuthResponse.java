@@ -9,6 +9,7 @@ public record AuthResponse(
         UUID userId,
         String email,
         String displayName,
-        boolean creatorActivated
+        boolean creatorActivated,
+        boolean backstageAdmin
 ) {
 }

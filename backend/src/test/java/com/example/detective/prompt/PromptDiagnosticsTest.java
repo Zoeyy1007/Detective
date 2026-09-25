@@ -12,6 +12,7 @@ class PromptDiagnosticsTest {
         String secret = "FORBIDDEN_PRIVATE_NARRATIVE";
         var context = new AuthorizedPromptContext.CharacterContext(
                 secret,
+                AuthorizedPromptContext.WorldContext.empty(),
                 "Public",
                 new AuthorizedPromptContext.Persona("Witness", "Role", "", "", ""),
                 List.of(new AuthorizedPromptContext.FactEntry(

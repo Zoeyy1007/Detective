@@ -164,6 +164,7 @@ public class DialogueTurnStore {
                 .orElse(null);
         if (existing != null) {
             validateRetry(existing, characterKey, playerText, evidenceKey);
+            requireDialogueAvailable(existing.getCharacter());
             if (existing.isCompleted()) {
                 return PrepareResult.replayed(toResponse(existing, playerId, true));
             }
@@ -285,7 +286,7 @@ public class DialogueTurnStore {
                 characterMessage, compacted, generated.totalTokens(), generated.responseId(), now
         );
         attemptRepository.findByAttemptId(prepared.attemptId()).ifPresent(attempt -> {
-            attempt.complete(generated.responseId(), now);
+            attempt.complete(generated.responseId(), providerMs, prepared.retrievalMs(), now);
             attemptRepository.save(attempt);
         });
         dialogueTurnRepository.save(turn);
@@ -646,10 +647,19 @@ public class DialogueTurnStore {
     }
 
     private DetectiveCharacter requireCharacter(GameSession session, String characterKey) {
-        return characterRepository.findByStoryVersion_IdAndKey(session.getStoryVersion().getId(), characterKey)
+        DetectiveCharacter character = characterRepository
+                .findByStoryVersion_IdAndKey(session.getStoryVersion().getId(), characterKey)
                 .orElseThrow(() -> new InvalidGameCommandException(
                         "Character does not belong to this game: " + characterKey
                 ));
+        requireDialogueAvailable(character);
+        return character;
+    }
+
+    private void requireDialogueAvailable(DetectiveCharacter character) {
+        if (!character.isDialogueAvailable()) {
+            throw new InvalidGameCommandException("Character is unavailable for dialogue: " + character.getKey());
+        }
     }
 
     private DialogueTurnConflictException conflict(String code, DialogueTurn turn, String message) {

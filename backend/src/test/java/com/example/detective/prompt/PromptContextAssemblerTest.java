@@ -109,6 +109,10 @@ class PromptContextAssemblerTest {
         );
 
         assertThat(context.mode()).isEqualTo(DialogueMode.CHARACTER);
+        assertThat(context.worldContext()).isEqualTo(new AuthorizedPromptContext.WorldContext(
+                "STORY SETTING", "SOCIAL NORMS", "WORLD RULES"
+        ));
+        assertThat(context.initialPublicFacts()).isEqualTo("INITIAL PUBLIC FACTS");
         assertThat(context.facts()).extracting(AuthorizedPromptContext.FactEntry::key)
                 .containsExactly("public-fact", "private-fact");
         assertThat(context.events()).extracting(AuthorizedPromptContext.EventEntry::key)
@@ -253,7 +257,10 @@ class PromptContextAssemblerTest {
         Conversation conversation = mock(Conversation.class);
         when(storyVersion.getId()).thenReturn(storyId);
         when(storyVersion.getGameInstructionsMarkdown()).thenReturn("STORY POLICY");
-        when(storyVersion.getPublicFactsMarkdown()).thenReturn("PUBLIC STORY FACTS");
+        when(storyVersion.getSettingMarkdown()).thenReturn("STORY SETTING");
+        when(storyVersion.getSocialNormsMarkdown()).thenReturn("SOCIAL NORMS");
+        when(storyVersion.getWorldRulesMarkdown()).thenReturn("WORLD RULES");
+        when(storyVersion.getInitialPublicFactsMarkdown()).thenReturn("INITIAL PUBLIC FACTS");
         when(session.getId()).thenReturn(sessionId);
         when(session.getStoryVersion()).thenReturn(storyVersion);
         when(character.getId()).thenReturn(characterId);

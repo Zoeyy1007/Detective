@@ -20,7 +20,7 @@ for (const manifest of manifests) {
   delete safeManifest.roles;
   publicStories[manifest.id] = {
     ...safeManifest,
-    roles: manifest.roles.map((source) => {
+    roles: manifest.roles.filter((source) => source.dialogueAvailable !== false).map((source) => {
       const role = { ...source };
       delete role.demoReply;
       return role;

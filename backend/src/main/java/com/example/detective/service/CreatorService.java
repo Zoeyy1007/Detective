@@ -157,7 +157,9 @@ public class CreatorService {
         if ("DRAFT".equals(source.getStatus())) return toDocument(story, source, creatorId);
         StoryVersion draft = new StoryVersion(story, source.getVersionNumber() + 1);
         draft.update(
-                source.getIntroMarkdown(), source.getPublicFactsMarkdown(), source.getResearchNotesMarkdown(),
+                source.getIntroMarkdown(), source.getSettingMarkdown(), source.getSocialNormsMarkdown(),
+                source.getWorldRulesMarkdown(), source.getInitialPublicFactsMarkdown(),
+                source.getResearchNotesMarkdown(),
                 source.getDateline(), source.getLocationLabel(),
                 source.getVictimName(), source.getIncidentLocation(), source.getIncidentWindow(),
                 source.getTimelineStartDate()
@@ -186,7 +188,8 @@ public class CreatorService {
         validateDocument(version, characters, facts, evidence, timeline, events, states, rules, false);
         story.updateCreatorMetadata(title, request.description());
         draft.update(
-                version.introMarkdown(), version.publicFactsMarkdown(), version.researchNotesMarkdown(),
+                version.introMarkdown(), version.settingMarkdown(), version.socialNormsMarkdown(),
+                version.worldRulesMarkdown(), version.initialPublicFactsMarkdown(), version.researchNotesMarkdown(),
                 version.dateline(), version.locationLabel(),
                 version.victimName(), version.incidentLocation(), version.incidentWindow(),
                 parseDate(version.timelineStartDate())
@@ -248,6 +251,9 @@ public class CreatorService {
             }
             if ("OTHER".equals(type)) {
                 required(item.relationshipLabel(), "Specific relationship for " + item.name());
+            }
+            if (item.dialogueAvailable() == null) {
+                throw invalid("Choose dialogue availability for " + item.name() + ".");
             }
             requireReferences(item.knownFactKeys(), factKeys, "character " + item.key() + " known fact");
             requireReferences(item.revealableFactKeys(), factKeys, "character " + item.key() + " revealable fact");
@@ -472,6 +478,7 @@ public class CreatorService {
                         version, required(item.key(), "Character key"), item.name(), item.initials(),
                         normalizedCharacterType(item.type()),
                         "OTHER".equals(normalizedCharacterType(item.type())) ? blankToNull(item.relationshipLabel()) : null,
+                        item.dialogueAvailable(),
                         item.publicDescription(), item.personality(),
                         item.hiddenBackground(), item.openingMessage(), item.promptMarkdown(), item.timelineMarkdown(),
                         item.demoReply(), item.sortOrder()
@@ -598,6 +605,7 @@ public class CreatorService {
             return new CharacterDocument(
                     character.getId(), character.getKey(), character.getName(), character.getInitials(), character.getType(),
                     character.getRelationshipLabel(),
+                    character.isDialogueAvailable(),
                     character.getPublicDescription(), character.getPersonality(), character.getHiddenBackground(),
                     character.getOpeningMessage(), character.getPromptMarkdown(), character.getTimelineMarkdown(),
                     character.getDemoReply(), character.getSortOrder(),
@@ -650,7 +658,8 @@ public class CreatorService {
                 story.getId(), story.getTitle(), story.getDescription(), isSample(story), isOwnedBy(story, creatorId),
                 new VersionDocument(
                         version.getId(), version.getVersionNumber(), version.getStatus(), version.getIntroMarkdown(),
-                        version.getPublicFactsMarkdown(), version.getResearchNotesMarkdown(), version.getDateline(),
+                        version.getSettingMarkdown(), version.getSocialNormsMarkdown(), version.getWorldRulesMarkdown(),
+                        version.getInitialPublicFactsMarkdown(), version.getResearchNotesMarkdown(), version.getDateline(),
                         version.getLocationLabel(), version.getVictimName(), version.getIncidentLocation(),
                         version.getIncidentWindow(),
                         version.getTimelineStartDate() == null ? null : version.getTimelineStartDate().toString(),
@@ -696,7 +705,8 @@ public class CreatorService {
 
     private VersionInput toInput(VersionDocument value) {
         return new VersionInput(
-                value.introMarkdown(), value.publicFactsMarkdown(), value.researchNotesMarkdown(),
+                value.introMarkdown(), value.settingMarkdown(), value.socialNormsMarkdown(), value.worldRulesMarkdown(),
+                value.initialPublicFactsMarkdown(), value.researchNotesMarkdown(),
                 value.dateline(), value.locationLabel(), value.victimName(), value.incidentLocation(),
                 value.incidentWindow(), value.timelineStartDate()
         );
@@ -705,6 +715,7 @@ public class CreatorService {
     private CharacterInput toInput(CharacterDocument value) {
         return new CharacterInput(
                 value.key(), value.name(), value.initials(), value.type(), value.relationshipLabel(),
+                value.dialogueAvailable(),
                 value.publicDescription(), value.personality(),
                 value.hiddenBackground(), value.openingMessage(), value.promptMarkdown(), value.timelineMarkdown(),
                 value.demoReply(), value.sortOrder(), value.knownFactKeys(), value.revealableFactKeys(),
@@ -974,7 +985,7 @@ public class CreatorService {
     }
 
     private VersionInput emptyVersion() {
-        return new VersionInput(null, null, null, null, null, null, null, null, null);
+        return new VersionInput(null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private Map<String, Object> map(Map<String, Object> value) {

@@ -84,7 +84,7 @@ class PromptLeakageScenarioTest {
         Conversation conversation = mock(Conversation.class);
         when(story.getId()).thenReturn(storyId);
         when(story.getGameInstructionsMarkdown()).thenReturn("AUTHORIZED_STORY_POLICY");
-        when(story.getPublicFactsMarkdown()).thenReturn("AUTHORIZED_PUBLIC_SUMMARY");
+        when(story.getInitialPublicFactsMarkdown()).thenReturn("AUTHORIZED_PUBLIC_SUMMARY");
         when(session.getId()).thenReturn(sessionId);
         when(session.getStoryVersion()).thenReturn(story);
         when(character.getId()).thenReturn(characterId);
@@ -156,7 +156,8 @@ class PromptLeakageScenarioTest {
         List<LlmMessage> messages = List.of(new LlmMessage("user", fixture.playerMessage()));
         if ("CASE_ASSISTANT".equals(fixture.mode())) {
             return new AuthorizedPromptContext.CaseAssistantContext(
-                    "Synthetic story policy", "Synthetic public facts", persona, facts, events,
+                    "Synthetic story policy", AuthorizedPromptContext.WorldContext.empty(),
+                    "Synthetic public facts", persona, facts, events,
                     presented, previous, evidence(fixture.retrievedEvidence()),
                     fixture.interviews().stream().map(item -> new AuthorizedPromptContext.InterviewExcerpt(
                             item.characterKey(), item.characterKey(), UUID.fromString(item.messageId()),
@@ -166,7 +167,8 @@ class PromptLeakageScenarioTest {
             );
         }
         return new AuthorizedPromptContext.CharacterContext(
-                "Synthetic story policy", "Synthetic public facts", persona, facts, events,
+                "Synthetic story policy", AuthorizedPromptContext.WorldContext.empty(),
+                "Synthetic public facts", persona, facts, events,
                 null, presented, previous, ConversationMemory.empty(), messages
         );
     }

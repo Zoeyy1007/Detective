@@ -195,6 +195,18 @@ export async function login(email: string, password: string): Promise<AuthUser> 
   return data;
 }
 
+export async function register(email: string, displayName: string, password: string): Promise<AuthUser> {
+  const response = await fetch(`${backendUrl}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, displayName, password }),
+  });
+  const data = await response.json() as AuthUser & { token?: string; message?: string; error?: string };
+  if (!response.ok || !data.token) throw new GameApiError(data.message || data.error || "Could not create account.", response.status);
+  window.localStorage.setItem(tokenKey, data.token);
+  return data;
+}
+
 export const currentUser = () => request<AuthUser>("/api/auth/me");
 
 export async function logout() {

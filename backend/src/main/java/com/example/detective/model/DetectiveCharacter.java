@@ -29,6 +29,9 @@ public class DetectiveCharacter extends BaseEntity {
     @Column(name = "relationship_label", length = 160)
     private String relationshipLabel;
 
+    @Column(name = "dialogue_available", nullable = false)
+    private boolean dialogueAvailable = true;
+
     @Column(name = "public_description", columnDefinition = "text")
     private String publicDescription;
 
@@ -62,6 +65,7 @@ public class DetectiveCharacter extends BaseEntity {
 
     public DetectiveCharacter(
             StoryVersion storyVersion, String key, String name, String initials, String type, String relationshipLabel,
+            boolean dialogueAvailable,
             String publicDescription, String personality, String hiddenBackground,
             String openingMessage, String promptMarkdown, String timelineMarkdown,
             String demoReply, int sortOrder
@@ -72,6 +76,7 @@ public class DetectiveCharacter extends BaseEntity {
         this.initials = initials;
         this.type = type;
         this.relationshipLabel = relationshipLabel;
+        this.dialogueAvailable = dialogueAvailable;
         this.publicDescription = publicDescription;
         this.personality = personality;
         this.hiddenBackground = hiddenBackground;
@@ -104,6 +109,10 @@ public class DetectiveCharacter extends BaseEntity {
 
     public String getRelationshipLabel() {
         return relationshipLabel;
+    }
+
+    public boolean isDialogueAvailable() {
+        return dialogueAvailable;
     }
 
     public String getPublicDescription() {

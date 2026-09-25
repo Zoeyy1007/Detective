@@ -271,10 +271,15 @@ public class GameSessionService {
 
     private DetectiveCharacter requireCharacter(GameSession session, String characterId) {
         String key = requireText(characterId, "A character id is required for this action.");
-        return characterRepository.findByStoryVersion_IdAndKey(session.getStoryVersion().getId(), key)
+        DetectiveCharacter character = characterRepository
+                .findByStoryVersion_IdAndKey(session.getStoryVersion().getId(), key)
                 .orElseThrow(() -> new InvalidGameCommandException(
                         "Character does not belong to this game: " + key
                 ));
+        if (!character.isDialogueAvailable()) {
+            throw new InvalidGameCommandException("Character is unavailable for dialogue: " + key);
+        }
+        return character;
     }
 
     private String requireText(String value, String message) {

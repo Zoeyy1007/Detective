@@ -52,6 +52,12 @@ public class DialogueTurnAttempt extends BaseEntity {
     @Column(name = "provider_response_id", length = 200)
     private String providerResponseId;
 
+    @Column(name = "provider_ms")
+    private Double providerMs;
+
+    @Column(name = "retrieval_ms")
+    private Double retrievalMs;
+
     protected DialogueTurnAttempt() {
     }
 
@@ -63,10 +69,12 @@ public class DialogueTurnAttempt extends BaseEntity {
         this.processingStartedAt = turn.getProcessingStartedAt();
     }
 
-    public void complete(String providerResponseId, Instant now) {
+    public void complete(String providerResponseId, double providerMs, double retrievalMs, Instant now) {
         if (status != DialogueTurnStatus.PENDING) return;
         status = DialogueTurnStatus.COMPLETED;
         this.providerResponseId = providerResponseId;
+        this.providerMs = Math.max(0, providerMs);
+        this.retrievalMs = Math.max(0, retrievalMs);
         completedAt = now;
     }
 
@@ -90,4 +98,6 @@ public class DialogueTurnAttempt extends BaseEntity {
     public String getFailureMessage() { return failureMessage; }
     public UUID getFailureErrorId() { return failureErrorId; }
     public String getProviderResponseId() { return providerResponseId; }
+    public Double getProviderMs() { return providerMs; }
+    public Double getRetrievalMs() { return retrievalMs; }
 }

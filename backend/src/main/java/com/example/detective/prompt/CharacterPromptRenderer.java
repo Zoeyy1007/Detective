@@ -15,7 +15,8 @@ public class CharacterPromptRenderer {
         PromptSectionFormatter.add(sections, "Platform dialogue policy", platformPolicy);
         PromptSectionFormatter.add(sections, "Witness dialogue policy", characterPolicy);
         PromptSectionFormatter.add(sections, "Story dialogue instructions", context.storyInstructions());
-        PromptSectionFormatter.add(sections, "Publicly known story facts", context.publicFacts());
+        PromptSectionFormatter.add(sections, "World context", PromptSectionFormatter.worldContext(context.worldContext()));
+        PromptSectionFormatter.add(sections, "Initial public case facts", context.initialPublicFacts());
         PromptSectionFormatter.add(sections, "Assigned persona", PromptSectionFormatter.persona(context.persona()));
         PromptSectionFormatter.add(sections, "Authorized normalized facts", PromptSectionFormatter.facts(context.facts()));
         PromptSectionFormatter.add(sections, "Authorized timeline events", PromptSectionFormatter.events(context.events()));

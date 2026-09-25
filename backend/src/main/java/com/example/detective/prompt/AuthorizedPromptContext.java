@@ -10,7 +10,9 @@ public sealed interface AuthorizedPromptContext
 
     String storyInstructions();
 
-    String publicFacts();
+    WorldContext worldContext();
+
+    String initialPublicFacts();
 
     Persona persona();
 
@@ -28,7 +30,8 @@ public sealed interface AuthorizedPromptContext
 
     record CharacterContext(
             String storyInstructions,
-            String publicFacts,
+            WorldContext worldContext,
+            String initialPublicFacts,
             Persona persona,
             List<FactEntry> facts,
             List<EventEntry> events,
@@ -40,7 +43,8 @@ public sealed interface AuthorizedPromptContext
     ) implements AuthorizedPromptContext {
         public CharacterContext {
             storyInstructions = text(storyInstructions);
-            publicFacts = text(publicFacts);
+            worldContext = worldContext == null ? WorldContext.empty() : worldContext;
+            initialPublicFacts = text(initialPublicFacts);
             facts = List.copyOf(facts);
             events = List.copyOf(events);
             presentedEvidence = List.copyOf(presentedEvidence);
@@ -57,7 +61,8 @@ public sealed interface AuthorizedPromptContext
 
     record CaseAssistantContext(
             String storyInstructions,
-            String publicFacts,
+            WorldContext worldContext,
+            String initialPublicFacts,
             Persona persona,
             List<FactEntry> facts,
             List<EventEntry> events,
@@ -70,7 +75,8 @@ public sealed interface AuthorizedPromptContext
     ) implements AuthorizedPromptContext {
         public CaseAssistantContext {
             storyInstructions = text(storyInstructions);
-            publicFacts = text(publicFacts);
+            worldContext = worldContext == null ? WorldContext.empty() : worldContext;
+            initialPublicFacts = text(initialPublicFacts);
             facts = List.copyOf(facts);
             events = List.copyOf(events);
             presentedEvidence = List.copyOf(presentedEvidence);
@@ -84,6 +90,18 @@ public sealed interface AuthorizedPromptContext
         @Override
         public DialogueMode mode() {
             return DialogueMode.CASE_ASSISTANT;
+        }
+    }
+
+    record WorldContext(String setting, String socialNorms, String worldRules) {
+        public WorldContext {
+            setting = text(setting);
+            socialNorms = text(socialNorms);
+            worldRules = text(worldRules);
+        }
+
+        public static WorldContext empty() {
+            return new WorldContext("", "", "");
         }
     }
 

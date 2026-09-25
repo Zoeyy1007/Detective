@@ -20,6 +20,7 @@ const YEARS = Array.from({ length: CURRENT_YEAR - 1899 }, (_, index) => CURRENT_
 type TimelineDraft = {
   index: number | null;
   characterKeys: string[];
+  title: string;
   locationLabel: string;
   description: string;
   date: string;
@@ -175,6 +176,7 @@ export function VisualTimeline({ items, characters, evidence, facts, timelineSta
     setDraft({
       index: null,
       characterKeys: [characterKey],
+      title: '',
       locationLabel: '',
       description: '',
       date: localDate(start),
@@ -200,6 +202,7 @@ export function VisualTimeline({ items, characters, evidence, facts, timelineSta
     setDraft({
       index,
       characterKeys: item.characterKeys,
+      title: item.title || '',
       locationLabel: item.locationLabel || '',
       description: item.description || '',
       date: localDate(start),
@@ -218,6 +221,10 @@ export function VisualTimeline({ items, characters, evidence, facts, timelineSta
     if (!draft) return;
     const start = atTime(draft.date, draft.startHour, draft.startMinute);
     const end = atTime(draft.date, draft.endHour, draft.endMinute);
+    if (!draft.title.trim()) {
+      setModalError('Enter an event title.');
+      return;
+    }
     if (!draft.characterKeys.length || !draft.locationLabel.trim()) {
       setModalError('Select at least one person and enter a location.');
       return;
@@ -242,7 +249,7 @@ export function VisualTimeline({ items, characters, evidence, facts, timelineSta
     }
     const item: TimelineDocument = {
       key: draft.index === null ? `event-${Date.now().toString(36)}` : items[draft.index].key,
-      title: draft.locationLabel.trim(),
+      title: draft.title.trim(),
       locationLabel: draft.locationLabel.trim(),
       description: draft.description.trim(),
       occurredAt: start.toISOString(),
@@ -360,6 +367,7 @@ export function VisualTimeline({ items, characters, evidence, facts, timelineSta
     {draft && <div className="timeline-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setDraft(null); }}>
       <form className="timeline-modal" onSubmit={saveEvent}>
         <header><div><p>TIMELINE ENTRY</p><h3>{draft.index === null ? 'Add activity' : 'Edit activity'}</h3></div><button type="button" aria-label="Close" onClick={() => setDraft(null)}>×</button></header>
+        <label className="field"><span>Event title</span><input required value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder="Witness arrives at the terminal" /></label>
         <label className="field"><span>Location</span><input required value={draft.locationLabel} onChange={(event) => setDraft({ ...draft, locationLabel: event.target.value })} placeholder="SFO International Terminal" /></label>
         <div className="timeline-selected-day"><span>Selected day</span><b>{displayDate(draft.date)}</b></div>
         <div className="form-grid time-grid">

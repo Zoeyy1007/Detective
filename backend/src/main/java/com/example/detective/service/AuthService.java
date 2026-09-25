@@ -2,6 +2,7 @@ package com.example.detective.service;
 
 import com.example.detective.dto.AuthResponse;
 import com.example.detective.dto.LoginRequest;
+import com.example.detective.dto.RegisterRequest;
 import com.example.detective.model.AuthSession;
 import com.example.detective.model.UserAccount;
 import com.example.detective.repository.AuthSessionRepository;
@@ -59,10 +60,26 @@ public class AuthService {
         if ("CREATOR".equals(portal) && !user.isCreatorActivated()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Creator access is not activated for this account.");
         }
-        String rawToken = newToken();
-        Instant expiresAt = Instant.now().plus(sessionLifetime);
-        sessionRepository.save(new AuthSession(user, hash(rawToken), expiresAt));
-        return response(rawToken, expiresAt, user);
+        return createSession(user);
+    }
+
+    @Transactional
+    public AuthResponse register(RegisterRequest request) {
+        String email = request.email().trim().toLowerCase(Locale.ROOT);
+        if (userRepository.findByEmailIgnoreCase(email).isPresent()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "An account with this email already exists."
+            );
+        }
+        if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Password must be at most 72 UTF-8 bytes."
+            );
+        }
+        UserAccount user = userRepository.save(UserAccount.registerPlayer(
+                email, request.displayName().trim(), passwordEncoder.encode(request.password())
+        ));
+        return createSession(user);
     }
 
     @Transactional(readOnly = true)
@@ -83,13 +100,22 @@ public class AuthService {
 
     private AuthResponse response(String token, Instant expiresAt, UserAccount user) {
         return new AuthResponse(
-                token, expiresAt, user.getId(), user.getEmail(), user.getDisplayName(), user.isCreatorActivated()
+                token, expiresAt, user.getId(), user.getEmail(), user.getDisplayName(),
+                user.isCreatorActivated(), user.isBackstageAdmin()
         );
+    }
+
+    private AuthResponse createSession(UserAccount user) {
+        String rawToken = newToken();
+        Instant expiresAt = Instant.now().plus(sessionLifetime);
+        sessionRepository.save(new AuthSession(user, hash(rawToken), expiresAt));
+        return response(rawToken, expiresAt, user);
     }
 
     private AuthenticatedUser principal(UserAccount user) {
         return new AuthenticatedUser(
-                user.getId(), user.getEmail(), user.getDisplayName(), user.isCreatorActivated()
+                user.getId(), user.getEmail(), user.getDisplayName(),
+                user.isCreatorActivated(), user.isBackstageAdmin()
         );
     }
 

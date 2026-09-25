@@ -87,7 +87,8 @@ public class PromptBudgeter {
             List<LlmMessage> messages
     ) {
         return new AuthorizedPromptContext.CharacterContext(
-                source.storyInstructions(), source.publicFacts(), source.persona(), source.facts(), source.events(),
+                source.storyInstructions(), source.worldContext(), source.initialPublicFacts(), source.persona(),
+                source.facts(), source.events(),
                 source.priorStatement(), source.presentedEvidence(), previousEvidence, memory, messages
         );
     }
@@ -101,7 +102,8 @@ public class PromptBudgeter {
             List<LlmMessage> messages
     ) {
         return new AuthorizedPromptContext.CaseAssistantContext(
-                source.storyInstructions(), source.publicFacts(), source.persona(), source.facts(), source.events(),
+                source.storyInstructions(), source.worldContext(), source.initialPublicFacts(), source.persona(),
+                source.facts(), source.events(),
                 source.presentedEvidence(), previousEvidence, retrievedEvidence, interviews, memory, messages
         );
     }

@@ -58,11 +58,12 @@ test("keeps source story packages isolated while exposing only client-safe metad
 });
 
 test("delegates game state, chat, prompt construction, and conversation memory to Java", async () => {
-  const [casePage, gameApi, chatRoute, envExample] = await Promise.all([
+  const [casePage, gameApi, chatRoute, envExample, loginPage] = await Promise.all([
     readFile(new URL("../app/case/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../lib/game-api.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/chat/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../.env.example", import.meta.url), "utf8"),
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
   ]);
   assert.match(casePage, /createGame/);
   assert.match(casePage, /applyGameCommand/);
@@ -72,6 +73,8 @@ test("delegates game state, chat, prompt construction, and conversation memory t
   assert.match(casePage, /crypto\.randomUUID\(\)/);
   assert.match(chatRoute, /clientTurnId/);
   assert.match(gameApi, /clientTurnId/);
+  assert.match(gameApi, /\/api\/auth\/register/);
+  assert.match(loginPage, /Create an account/);
   assert.match(casePage, /pendingTurn/);
   assert.match(casePage, /getDialogueTurnStatus/);
   assert.match(casePage, /Authorization: `Bearer \$\{token\}`/);

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.example.detective.config.LlmProperties;
 import com.example.detective.exception.DialogueTurnConflictException;
+import com.example.detective.exception.InvalidGameCommandException;
 import com.example.detective.dto.GameStateResponse;
 import com.example.detective.game.GameEventRecorder;
 import com.example.detective.game.ConditionEvaluator;
@@ -81,6 +82,23 @@ class DialogueTurnStoreTest {
     );
 
     @Test
+    void rejectsDialogueForAnUnavailableCharacter() {
+        UUID gameId = UUID.randomUUID();
+        UUID playerId = UUID.randomUUID();
+        activeSession(gameId, playerId);
+        DetectiveCharacter character = mock(DetectiveCharacter.class);
+        when(character.getKey()).thenReturn("historical-victim");
+        when(character.isDialogueAvailable()).thenReturn(false);
+        when(characters.findByStoryVersion_IdAndKey(any(), eq("historical-victim")))
+                .thenReturn(Optional.of(character));
+
+        assertThatThrownBy(() -> store.prepare(
+                gameId, "historical-victim", "Can you hear me?", null, UUID.randomUUID(), playerId
+        )).isInstanceOf(InvalidGameCommandException.class)
+                .hasMessageContaining("unavailable for dialogue");
+    }
+
+    @Test
     void rejectsAPendingTurnAnywhereInTheSameGameBeforeCallingTheModelPipeline() {
         UUID gameId = UUID.randomUUID();
         UUID playerId = UUID.randomUUID();
@@ -89,6 +107,7 @@ class DialogueTurnStoreTest {
         Conversation conversation = mock(Conversation.class);
         DialogueTurn pending = mock(DialogueTurn.class);
         when(characters.findByStoryVersion_IdAndKey(any(), any())).thenReturn(Optional.of(character));
+        when(character.isDialogueAvailable()).thenReturn(true);
         when(character.getId()).thenReturn(UUID.randomUUID());
         when(conversations.findByGameSession_IdAndCharacter_Id(gameId, character.getId()))
                 .thenReturn(Optional.of(conversation));
@@ -118,6 +137,7 @@ class DialogueTurnStoreTest {
         when(turns.findByGameSession_IdAndClientTurnId(eq(gameId), any())).thenReturn(Optional.of(failed));
         when(failed.getCharacter()).thenReturn(character);
         when(character.getKey()).thenReturn("witness");
+        when(character.isDialogueAvailable()).thenReturn(true);
         when(failed.getPlayerMessage()).thenReturn(original);
         when(original.getContent()).thenReturn("question");
         when(original.getId()).thenReturn(UUID.randomUUID());
@@ -243,7 +263,7 @@ class DialogueTurnStoreTest {
     @Test
     void allowsOnlyFactsMarkedRevealableInTheCompiledContext() {
         AuthorizedPromptContext.CharacterContext context = new AuthorizedPromptContext.CharacterContext(
-                "", "",
+                "", AuthorizedPromptContext.WorldContext.empty(), "",
                 new AuthorizedPromptContext.Persona("Witness", "WITNESS", "", "", ""),
                 List.of(
                         new AuthorizedPromptContext.FactEntry(

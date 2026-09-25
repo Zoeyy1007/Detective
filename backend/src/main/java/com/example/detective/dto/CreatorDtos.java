@@ -36,7 +36,8 @@ public final class CreatorDtos {
 
     public record VersionDocument(
             UUID id, int versionNumber, String status, String introMarkdown,
-            String publicFactsMarkdown, String researchNotesMarkdown,
+            String settingMarkdown, String socialNormsMarkdown, String worldRulesMarkdown,
+            String initialPublicFactsMarkdown, String researchNotesMarkdown,
             String dateline, String locationLabel, String victimName,
             String incidentLocation, String incidentWindow,
             String timelineStartDate, Instant publishedAt
@@ -44,14 +45,16 @@ public final class CreatorDtos {
     }
 
     public record VersionInput(
-            String introMarkdown, String publicFactsMarkdown, String researchNotesMarkdown,
+            String introMarkdown, String settingMarkdown, String socialNormsMarkdown, String worldRulesMarkdown,
+            String initialPublicFactsMarkdown, String researchNotesMarkdown,
             String dateline, String locationLabel, String victimName, String incidentLocation,
             String incidentWindow, String timelineStartDate
     ) {
     }
 
     public record CharacterDocument(
-            UUID id, String key, String name, String initials, String type, String relationshipLabel, String publicDescription,
+            UUID id, String key, String name, String initials, String type, String relationshipLabel,
+            boolean dialogueAvailable, String publicDescription,
             String personality, String hiddenBackground, String openingMessage, String promptMarkdown,
             String timelineMarkdown, String demoReply, int sortOrder, List<String> knownFactKeys,
             List<String> revealableFactKeys, Map<String, Map<String, Object>> factRevealConditions,
@@ -60,7 +63,8 @@ public final class CreatorDtos {
     }
 
     public record CharacterInput(
-            String key, String name, String initials, String type, String relationshipLabel, String publicDescription,
+            String key, String name, String initials, String type, String relationshipLabel,
+            Boolean dialogueAvailable, String publicDescription,
             String personality, String hiddenBackground, String openingMessage, String promptMarkdown,
             String timelineMarkdown, String demoReply, int sortOrder, List<String> knownFactKeys,
             List<String> revealableFactKeys, Map<String, Map<String, Object>> factRevealConditions,

@@ -29,8 +29,17 @@ public class StoryVersion extends BaseEntity {
     @Column(name = "intro_markdown", columnDefinition = "text")
     private String introMarkdown;
 
-    @Column(name = "public_facts_markdown", columnDefinition = "text")
-    private String publicFactsMarkdown;
+    @Column(name = "setting_markdown", columnDefinition = "text")
+    private String settingMarkdown;
+
+    @Column(name = "social_norms_markdown", columnDefinition = "text")
+    private String socialNormsMarkdown;
+
+    @Column(name = "world_rules_markdown", columnDefinition = "text")
+    private String worldRulesMarkdown;
+
+    @Column(name = "initial_public_facts_markdown", columnDefinition = "text")
+    private String initialPublicFactsMarkdown;
 
     @Column(name = "research_notes_markdown", columnDefinition = "text")
     private String researchNotesMarkdown;
@@ -78,7 +87,10 @@ public class StoryVersion extends BaseEntity {
 
     public void update(
             String introMarkdown,
-            String publicFactsMarkdown,
+            String settingMarkdown,
+            String socialNormsMarkdown,
+            String worldRulesMarkdown,
+            String initialPublicFactsMarkdown,
             String researchNotesMarkdown,
             String dateline,
             String locationLabel,
@@ -88,7 +100,10 @@ public class StoryVersion extends BaseEntity {
             LocalDate timelineStartDate
     ) {
         this.introMarkdown = introMarkdown;
-        this.publicFactsMarkdown = publicFactsMarkdown;
+        this.settingMarkdown = settingMarkdown;
+        this.socialNormsMarkdown = socialNormsMarkdown;
+        this.worldRulesMarkdown = worldRulesMarkdown;
+        this.initialPublicFactsMarkdown = initialPublicFactsMarkdown;
         this.researchNotesMarkdown = researchNotesMarkdown;
         this.dateline = dateline;
         this.locationLabel = locationLabel;
@@ -138,7 +153,10 @@ public class StoryVersion extends BaseEntity {
     public LocalDate getTimelineStartDate() { return timelineStartDate; }
 
     public String getIntroMarkdown() { return introMarkdown; }
-    public String getPublicFactsMarkdown() { return publicFactsMarkdown; }
+    public String getSettingMarkdown() { return settingMarkdown; }
+    public String getSocialNormsMarkdown() { return socialNormsMarkdown; }
+    public String getWorldRulesMarkdown() { return worldRulesMarkdown; }
+    public String getInitialPublicFactsMarkdown() { return initialPublicFactsMarkdown; }
     public String getResearchNotesMarkdown() { return researchNotesMarkdown; }
     public String getGameInstructionsMarkdown() { return gameInstructionsMarkdown; }
     public Map<String, Object> getSolution() { return Map.copyOf(solution); }

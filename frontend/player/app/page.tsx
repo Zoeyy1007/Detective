@@ -2,7 +2,7 @@
 
 import { type FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
-import { currentUser, GameApiError, getAuthToken, getGame, login, logout, type AuthUser } from "../lib/game-api";
+import { currentUser, GameApiError, getAuthToken, getGame, login, logout, register, type AuthUser } from "../lib/game-api";
 import { initialEvidenceFor, stories, type StoryId } from "../lib/game-data";
 
 type SaveSnapshot = {
@@ -145,17 +145,32 @@ export default function CaseLibrary() {
 }
 
 function PlayerLogin({ onLogin }: { onLogin: (user: AuthUser) => void }) {
+  const [registering, setRegistering] = useState(false);
+  const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const creatorUrl = process.env.NEXT_PUBLIC_CREATOR_URL || "http://localhost:3001";
 
   async function submit(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError("");
-    try { onLogin(await login(email, password)); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "Could not sign in."); }
+    try {
+      if (registering && password !== confirmPassword) throw new Error("Passwords do not match.");
+      onLogin(registering
+        ? await register(email, displayName, password)
+        : await login(email, password));
+    }
+    catch (reason) { setError(reason instanceof Error ? reason.message : registering ? "Could not create account." : "Could not sign in."); }
     finally { setBusy(false); }
+  }
+
+  function switchMode() {
+    setRegistering((current) => !current);
+    setPassword("");
+    setConfirmPassword("");
+    setError("");
   }
 
   return <main className="login-shell player-login-shell">
@@ -164,14 +179,21 @@ function PlayerLogin({ onLogin }: { onLogin: (user: AuthUser) => void }) {
       <div className="login-body">
         <div className="login-seal">D</div>
         <p className="login-kicker">GREYWICK INVESTIGATIONS</p>
-        <h1>Return to your cases.</h1>
-        <p className="login-intro">Sign in to access your investigations, evidence progress, and interview history.</p>
+        <h1>{registering ? "Open your first case." : "Return to your cases."}</h1>
+        <p className="login-intro">{registering
+          ? "Create a player account to save investigations, evidence progress, and interview history."
+          : "Sign in to access your investigations, evidence progress, and interview history."}</p>
         <form onSubmit={submit}>
+          {registering && <label><span>Display name</span><input type="text" autoComplete="name" maxLength={160} required value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Detective name" /></label>}
           <label><span>Email address</span><input type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="detective@example.com" /></label>
-          <label><span>Password</span><input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Your password" /></label>
+          <label><span>Password</span><input type="password" autoComplete={registering ? "new-password" : "current-password"} minLength={registering ? 8 : undefined} maxLength={72} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Your password" /></label>
+          {registering && <label><span>Confirm password</span><input type="password" autoComplete="new-password" minLength={8} maxLength={72} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Repeat your password" /></label>}
           {error && <p className="login-error" role="alert">{error}</p>}
-          <button className="login-primary" disabled={busy}>{busy ? "VERIFYING…" : "LOGIN"}<b>→</b></button>
+          <button className="login-primary" disabled={busy}>{busy ? "VERIFYING…" : registering ? "CREATE ACCOUNT" : "LOGIN"}<b>→</b></button>
         </form>
+        <button className="login-mode-switch" type="button" onClick={switchMode}>
+          {registering ? "Already have an account? Sign in" : "New detective? Create an account"}
+        </button>
         <a className="creator-login-link" href={creatorUrl}>Creator login</a>
       </div>
       <footer><span><i /> JAVA API</span><span>POSTGRESQL PERSISTENCE</span></footer>

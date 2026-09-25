@@ -29,6 +29,7 @@ class DialogueBehaviorEvalTest {
         PromptRenderer renderer = renderer(properties);
         var context = new AuthorizedPromptContext.CharacterContext(
                 "Keep the investigation grounded in supplied records.",
+                AuthorizedPromptContext.WorldContext.empty(),
                 "The witness attended the public reception.",
                 new AuthorizedPromptContext.Persona(
                         "Morgan Vale", "A witness, not the culprit.", "guarded", "", ""

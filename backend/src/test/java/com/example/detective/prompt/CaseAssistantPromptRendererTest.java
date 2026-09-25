@@ -12,7 +12,8 @@ class CaseAssistantPromptRendererTest {
         UUID testimonyId = UUID.randomUUID();
         UUID claimId = UUID.randomUUID();
         AuthorizedPromptContext.CaseAssistantContext context = new AuthorizedPromptContext.CaseAssistantContext(
-                "STORY", "PUBLIC", new AuthorizedPromptContext.Persona(
+                "STORY", AuthorizedPromptContext.WorldContext.empty(), "PUBLIC",
+                new AuthorizedPromptContext.Persona(
                         "Case Assistant", "ROLE", "", "", ""
                 ),
                 List.of(), List.of(), List.of(), List.of(),

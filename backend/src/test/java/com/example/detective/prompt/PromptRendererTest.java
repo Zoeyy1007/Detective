@@ -22,6 +22,7 @@ class PromptRendererTest {
         );
         AuthorizedPromptContext context = new AuthorizedPromptContext.CaseAssistantContext(
                 "STORY POLICY",
+                new AuthorizedPromptContext.WorldContext("WORLD SETTING", "SOCIAL NORMS", "WORLD RULES"),
                 "PUBLIC FACTS",
                 new AuthorizedPromptContext.Persona(
                         "Case Assistant", "ROLE FILE", "", "", "PERSONAL TIMELINE"
@@ -49,7 +50,8 @@ class PromptRendererTest {
         PromptRenderer.RenderedPrompt rendered = renderer.render(context);
 
         assertThat(rendered.instructions())
-                .containsSubsequence("PLATFORM POLICY", "ASSISTANT POLICY", "STORY POLICY", "PUBLIC FACTS", "ROLE FILE")
+                .containsSubsequence("PLATFORM POLICY", "ASSISTANT POLICY", "STORY POLICY", "WORLD SETTING",
+                        "SOCIAL NORMS", "WORLD RULES", "PUBLIC FACTS", "ROLE FILE")
                 .contains("EVIDENCE CONTENT", "WITNESS_TESTIMONY", "Testimony", "Earlier dialogue")
                 .contains("Evidence explicitly presented by the player")
                 .contains("Evidence previously discussed with you", "EARLIER CONTENT")
@@ -65,7 +67,8 @@ class PromptRendererTest {
                 new CharacterPromptRenderer(), new CaseAssistantPromptRenderer(), budgeter(100)
         );
         AuthorizedPromptContext context = new AuthorizedPromptContext.CharacterContext(
-                "x".repeat(101), "", new AuthorizedPromptContext.Persona("Witness", "", "", "", ""),
+                "x".repeat(101), AuthorizedPromptContext.WorldContext.empty(), "",
+                new AuthorizedPromptContext.Persona("Witness", "", "", "", ""),
                 List.of(), List.of(), null, List.of(), List.of(), ConversationMemory.empty(),
                 List.of(new LlmMessage("user", "current"))
         );

@@ -15,7 +15,8 @@ public class CaseAssistantPromptRenderer {
         PromptSectionFormatter.add(sections, "Platform dialogue policy", platformPolicy);
         PromptSectionFormatter.add(sections, "Case Assistant dialogue policy", caseAssistantPolicy);
         PromptSectionFormatter.add(sections, "Story dialogue instructions", context.storyInstructions());
-        PromptSectionFormatter.add(sections, "Publicly known story facts", context.publicFacts());
+        PromptSectionFormatter.add(sections, "World context", PromptSectionFormatter.worldContext(context.worldContext()));
+        PromptSectionFormatter.add(sections, "Initial public case facts", context.initialPublicFacts());
         PromptSectionFormatter.add(sections, "Assigned assistant role", PromptSectionFormatter.persona(context.persona()));
         PromptSectionFormatter.add(sections, "Known normalized facts", PromptSectionFormatter.facts(context.facts()));
         PromptSectionFormatter.add(sections, "Known timeline events", PromptSectionFormatter.events(context.events()));

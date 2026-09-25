@@ -34,7 +34,7 @@ class PromptBudgeterTest {
     void neverRemovesMandatoryDisclosureContext() {
         PromptBudgeter budgeter = budgeter(1);
         AuthorizedPromptContext.CharacterContext context = new AuthorizedPromptContext.CharacterContext(
-                "story", "public",
+                "story", AuthorizedPromptContext.WorldContext.empty(), "public",
                 new AuthorizedPromptContext.Persona("Witness", "role", "personality", "secret", "timeline"),
                 List.of(new AuthorizedPromptContext.FactEntry(
                         "secret", "Private fact", "", AuthorizedPromptContext.FactScope.PERSONAL, false, true
@@ -70,7 +70,8 @@ class PromptBudgeterTest {
             List<LlmMessage> messages
     ) {
         return new AuthorizedPromptContext.CaseAssistantContext(
-                "story", "public", new AuthorizedPromptContext.Persona("Assistant", "role", "", "", ""),
+                "story", AuthorizedPromptContext.WorldContext.empty(), "public",
+                new AuthorizedPromptContext.Persona("Assistant", "role", "", "", ""),
                 List.of(), List.of(), List.of(), List.of(), evidence, interviews,
                 ConversationMemory.empty(), messages
         );

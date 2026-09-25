@@ -38,10 +38,25 @@ LLM_INTERVIEW_RESULT_LIMIT=24
 
 `LLM_API_KEY`, `LLM_MODEL`, and `LLM_BASE_URL` are supported aliases/overrides. Model credentials belong only in the backend environment. Increment `LLM_PROMPT_VERSION` whenever policy, story/persona rendering, or response instructions change materially so cache measurements remain attributable to one prompt contract.
 
+The `system.testing@detective.local` account is the initial backstage administrator. Once
+`SYSTEM_TESTING_PASSWORD` activates that account, its creator dashboard links to `/backstage`, where it
+can grant or remove creator access and view metadata-only model usage. Backstage operations are enforced
+by the separate `BACKSTAGE_ADMIN` server role; ordinary creators cannot call those APIs.
+
+```text
+GET   /api/backstage/users?query=
+PATCH /api/backstage/users/{userId}/creator-access
+GET   /api/backstage/metrics
+```
+
 ## Player APIs
 
 ```text
 GET  /api/health
+POST /api/auth/register
+POST /api/auth/login
+GET  /api/auth/me
+POST /api/auth/logout
 GET  /api/stories
 GET  /api/stories/{slug}
 POST /api/games
@@ -54,6 +69,10 @@ GET  /api/games/{gameId}/turns/{clientTurnId}
 GET  /api/games/{gameId}/characters/{characterId}/messages
 POST /api/games/{gameId}/characters/{characterId}/messages
 ```
+
+Registration creates an enabled player account, hashes its password with BCrypt, and returns a new
+database-backed bearer session. It never grants creator access; `creator_activated` must be managed
+separately.
 
 Game creation requires a client-generated UUID in `clientRequestId`, and commands require one in
 `commandId`. Retrying the same creation or command ID with the same payload replays current server

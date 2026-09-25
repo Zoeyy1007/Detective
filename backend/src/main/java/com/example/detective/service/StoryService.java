@@ -5,6 +5,7 @@ import com.example.detective.dto.EvidenceSummaryResponse;
 import com.example.detective.dto.StoryDetailResponse;
 import com.example.detective.dto.StorySummaryResponse;
 import com.example.detective.exception.ResourceNotFoundException;
+import com.example.detective.model.DetectiveCharacter;
 import com.example.detective.model.Story;
 import com.example.detective.model.StoryVersion;
 import com.example.detective.repository.CharacterRepository;
@@ -58,6 +59,7 @@ public class StoryService {
         List<CharacterSummaryResponse> characters = characterRepository
                 .findAllByStoryVersion_IdOrderBySortOrderAsc(version.getId())
                 .stream()
+                .filter(DetectiveCharacter::isDialogueAvailable)
                 .map(character -> new CharacterSummaryResponse(
                         character.getId(),
                         character.getKey(),

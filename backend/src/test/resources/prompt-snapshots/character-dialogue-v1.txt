@@ -1,7 +1,8 @@
 ## Platform dialogue policy
 ## Witness dialogue policy
 ## Story dialogue instructions
-## Publicly known story facts
+## World context
+## Initial public case facts
 ## Assigned persona
 ## Name
 ## Role file

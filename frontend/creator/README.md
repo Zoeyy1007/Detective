@@ -16,7 +16,7 @@ The timeline editor starts from month, day, and year dropdowns and renders one d
 
 The separate Events tab records earlier events that have a known date but may not have an exact time. These records are grouped by date, ordered by time when one is known, and do not appear on the precise visual timeline. Both timeline and earlier events distinguish people involved from people who know what happened. Visibility controls whether an event is searchable at game start, while each knowing character can independently conceal it with a required personal cover story. Both event kinds are available as discovery conditions in the Game state editor.
 
-Characters can be witnesses, suspects, a single victim, or a custom relationship. The Public facts tab is starting/searchable knowledge: creators enter a title, optional description, and related characters while the app generates their displayed index and internal stable key automatically. Evidence also selects related characters from its own editor.
+Characters can be witnesses, suspects, a single victim, or a custom relationship. Character and public-fact relationship keys are generated internally and are not author inputs. The Public facts tab is starting/searchable knowledge: creators enter a title, optional description, and related characters. Evidence also selects related characters from its own editor.
 
 The creator app opens on an email/password login page. It sends the resulting bearer token to the Java API, lists the signed-in creator's stories plus bundled samples, and saves all authoring sections to the normalized PostgreSQL schema. Bundled samples are read-only unless the signed-in account owns them.
 

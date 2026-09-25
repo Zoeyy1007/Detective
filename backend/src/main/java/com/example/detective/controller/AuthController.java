@@ -2,6 +2,7 @@ package com.example.detective.controller;
 
 import com.example.detective.dto.AuthResponse;
 import com.example.detective.dto.LoginRequest;
+import com.example.detective.dto.RegisterRequest;
 import com.example.detective.security.AuthenticatedUser;
 import com.example.detective.service.AuthService;
 import jakarta.validation.Valid;
@@ -30,10 +31,17 @@ public class AuthController {
         return authService.login(request);
     }
 
+    @PostMapping("/register")
+    @ResponseStatus(HttpStatus.CREATED)
+    public AuthResponse register(@Valid @RequestBody RegisterRequest request) {
+        return authService.register(request);
+    }
+
     @GetMapping("/me")
     public AuthResponse me(@AuthenticationPrincipal AuthenticatedUser user) {
         return new AuthResponse(
-                null, null, user.id(), user.email(), user.displayName(), user.creatorActivated()
+                null, null, user.id(), user.email(), user.displayName(),
+                user.creatorActivated(), user.backstageAdmin()
         );
     }
 

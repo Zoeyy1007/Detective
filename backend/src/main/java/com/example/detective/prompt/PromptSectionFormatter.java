@@ -26,6 +26,18 @@ final class PromptSectionFormatter {
         return String.join("\n\n", parts);
     }
 
+    static String worldContext(AuthorizedPromptContext.WorldContext context) {
+        List<String> parts = new ArrayList<>();
+        addSubsection(parts, "Setting", context.setting());
+        addSubsection(parts, "Social norms", context.socialNorms());
+        addSubsection(parts, "World rules", context.worldRules());
+        return String.join("\n\n", parts);
+    }
+
+    private static void addSubsection(List<String> sections, String heading, String content) {
+        if (content != null && !content.isBlank()) sections.add("### " + heading + "\n" + content.trim());
+    }
+
     static String facts(List<AuthorizedPromptContext.FactEntry> facts) {
         if (facts.isEmpty()) return "No normalized facts are authorized for this dialogue.";
         return facts.stream().map(fact -> {

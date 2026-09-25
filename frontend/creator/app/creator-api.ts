@@ -5,7 +5,8 @@ export type StoryListItem = {
 
 export type VersionDocument = {
   id: string; versionNumber: number; status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
-  introMarkdown: string | null; publicFactsMarkdown: string | null; researchNotesMarkdown: string | null;
+  introMarkdown: string | null; settingMarkdown: string | null; socialNormsMarkdown: string | null;
+  worldRulesMarkdown: string | null; initialPublicFactsMarkdown: string | null; researchNotesMarkdown: string | null;
   dateline: string | null; locationLabel: string | null; victimName: string | null;
   incidentLocation: string | null; incidentWindow: string | null;
   timelineStartDate: string | null; publishedAt: string | null;
@@ -13,6 +14,7 @@ export type VersionDocument = {
 
 export type CharacterDocument = {
   id?: string; key: string; name: string; initials: string; type: string; relationshipLabel: string | null; publicDescription: string;
+  dialogueAvailable: boolean | null;
   personality: string; hiddenBackground: string; openingMessage: string; promptMarkdown: string;
   timelineMarkdown: string; demoReply: string; sortOrder: number; knownFactKeys: string[]; revealableFactKeys: string[];
   factRevealConditions: Record<string, RevealCondition>;
@@ -61,7 +63,32 @@ const baseUrl = (process.env.NEXT_PUBLIC_BACKEND_API_URL || 'http://localhost:80
 const tokenKey = 'detective-auth-token';
 
 export type AuthUser = {
-  userId: string; email: string; displayName: string; creatorActivated: boolean;
+  userId: string; email: string; displayName: string; creatorActivated: boolean; backstageAdmin: boolean;
+};
+
+export type BackstageUser = {
+  id: string; email: string; displayName: string; creatorActivated: boolean;
+  backstageAdmin: boolean; accountEnabled: boolean; createdAt: string;
+};
+
+export type BackstageMetrics = {
+  summary: {
+    games: number; dialogueCalls: number; failedAttempts: number;
+    promptTokens: number; completionTokens: number; cachedInputTokens: number;
+    cacheWriteTokens: number; averageAttemptMs: number | null; averageProviderMs: number | null;
+  };
+  games: Array<{
+    gameId: string; storyTitle: string; playerEmail: string; status: string; startedAt: string;
+    dialogueCalls: number; failedAttempts: number; promptTokens: number;
+    completionTokens: number; cachedInputTokens: number;
+    averageAttemptMs: number | null; averageProviderMs: number | null;
+  }>;
+  dialogues: Array<{
+    turnId: string; gameId: string; storyTitle: string; playerEmail: string; characterName: string;
+    status: string; model: string | null; startedAt: string; promptTokens: number;
+    completionTokens: number; cachedInputTokens: number; attemptMs: number | null;
+    providerMs: number | null; retrievalMs: number | null;
+  }>;
 };
 
 export function getAuthToken() {
@@ -122,4 +149,12 @@ export const creatorApi = {
   }),
   draft: (id: string) => request<StoryDocument>(`/api/creator/stories/${id}/drafts`, { method: 'POST' }),
   publish: (id: string) => request<StoryDocument>(`/api/creator/stories/${id}/publish`, { method: 'POST' }),
+};
+
+export const backstageApi = {
+  users: (query = '') => request<BackstageUser[]>(`/api/backstage/users?query=${encodeURIComponent(query)}`),
+  setCreatorAccess: (id: string, activated: boolean) => request<BackstageUser>(`/api/backstage/users/${id}/creator-access`, {
+    method: 'PATCH', body: JSON.stringify({ activated }),
+  }),
+  metrics: () => request<BackstageMetrics>('/api/backstage/metrics'),
 };

@@ -138,6 +138,7 @@ public class ChatService {
     public List<ConversationResponse> listConversations(UUID gameId, UUID playerId) {
         findSession(gameId, playerId);
         return conversationRepository.findAllByGameSession_IdOrderByStartedAtAsc(gameId).stream()
+                .filter(conversation -> conversation.getCharacter().isDialogueAvailable())
                 .map(this::toConversation)
                 .toList();
     }
@@ -224,10 +225,15 @@ public class ChatService {
     }
 
     private DetectiveCharacter requireCharacter(GameSession session, String characterKey) {
-        return characterRepository.findByStoryVersion_IdAndKey(session.getStoryVersion().getId(), characterKey)
+        DetectiveCharacter character = characterRepository
+                .findByStoryVersion_IdAndKey(session.getStoryVersion().getId(), characterKey)
                 .orElseThrow(() -> new InvalidGameCommandException(
                         "Character does not belong to this game: " + characterKey
                 ));
+        if (!character.isDialogueAvailable()) {
+            throw new InvalidGameCommandException("Character is unavailable for dialogue: " + characterKey);
+        }
+        return character;
     }
 
     private List<String> stringList(Object raw) {

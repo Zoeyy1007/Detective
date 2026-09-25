@@ -22,7 +22,20 @@ public class UserAccount extends BaseEntity {
     @Column(name = "account_enabled", nullable = false)
     private boolean accountEnabled;
 
+    @Column(name = "backstage_admin", nullable = false)
+    private boolean backstageAdmin;
+
     protected UserAccount() {
+    }
+
+    public static UserAccount registerPlayer(String email, String displayName, String passwordHash) {
+        UserAccount user = new UserAccount();
+        user.email = email;
+        user.displayName = displayName;
+        user.passwordHash = passwordHash;
+        user.creatorActivated = false;
+        user.accountEnabled = true;
+        return user;
     }
 
     public String getEmail() {
@@ -43,6 +56,14 @@ public class UserAccount extends BaseEntity {
 
     public boolean isAccountEnabled() {
         return accountEnabled;
+    }
+
+    public boolean isBackstageAdmin() {
+        return backstageAdmin;
+    }
+
+    public void setCreatorActivated(boolean creatorActivated) {
+        this.creatorActivated = creatorActivated;
     }
 
     public void activateCreatorLogin(String passwordHash) {

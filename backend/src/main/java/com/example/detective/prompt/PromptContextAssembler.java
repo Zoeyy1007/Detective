@@ -103,17 +103,22 @@ public class PromptContextAssembler {
                 ? ConversationMemory.empty()
                 : ConversationMemory.fromMap(summary.getSummary());
         List<LlmMessage> recent = recentMessages(conversation, summary);
+        AuthorizedPromptContext.WorldContext worldContext = new AuthorizedPromptContext.WorldContext(
+                session.getStoryVersion().getSettingMarkdown(),
+                session.getStoryVersion().getSocialNormsMarkdown(),
+                session.getStoryVersion().getWorldRulesMarkdown()
+        );
         if (mode == DialogueMode.CHARACTER) {
             return new AuthorizedPromptContext.CharacterContext(
                     session.getStoryVersion().getGameInstructionsMarkdown(),
-                    session.getStoryVersion().getPublicFactsMarkdown(), persona, facts, events,
+                    worldContext, session.getStoryVersion().getInitialPublicFactsMarkdown(), persona, facts, events,
                     evidenceEntry(character.getPriorStatementEvidence()), currentEvidence, previousEvidence,
                     memory, recent
             );
         }
         return new AuthorizedPromptContext.CaseAssistantContext(
                 session.getStoryVersion().getGameInstructionsMarkdown(),
-                session.getStoryVersion().getPublicFactsMarkdown(), persona, facts, events,
+                worldContext, session.getStoryVersion().getInitialPublicFactsMarkdown(), persona, facts, events,
                 currentEvidence, previousEvidence,
                 authorizedEvidence(
                         session, retrievedEvidenceKeys,

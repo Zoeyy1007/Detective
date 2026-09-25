@@ -97,7 +97,7 @@ class ChatIdempotencyIntegrationTest {
                 WebDataBinderFactory binderFactory
         ) {
             return new com.example.detective.security.AuthenticatedUser(
-                    playerId, "player@example.test", "Player", false
+                    playerId, "player@example.test", "Player", false, false
             );
         }
     }

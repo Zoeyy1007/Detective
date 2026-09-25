@@ -33,6 +33,7 @@ public class BearerAuthenticationFilter extends OncePerRequestFilter {
                 List<SimpleGrantedAuthority> authorities = new ArrayList<>();
                 authorities.add(new SimpleGrantedAuthority("ROLE_PLAYER"));
                 if (user.creatorActivated()) authorities.add(new SimpleGrantedAuthority("ROLE_CREATOR"));
+                if (user.backstageAdmin()) authorities.add(new SimpleGrantedAuthority("ROLE_BACKSTAGE_ADMIN"));
                 SecurityContextHolder.getContext().setAuthentication(
                         new UsernamePasswordAuthenticationToken(user, null, authorities)
                 );

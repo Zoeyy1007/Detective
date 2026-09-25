@@ -29,4 +29,21 @@ class DialogueTurnAttemptTest {
         assertThat(attempt.getStatus()).isEqualTo(DialogueTurnStatus.FAILED);
         assertThat(attempt.getFailureErrorId()).isEqualTo(errorId);
     }
+
+    @Test
+    void storesSuccessfulServerTimings() {
+        DialogueTurn turn = mock(DialogueTurn.class);
+        Instant started = Instant.parse("2026-09-04T12:00:00Z");
+        when(turn.getCurrentAttemptId()).thenReturn(UUID.randomUUID());
+        when(turn.getAttemptCount()).thenReturn(1);
+        when(turn.getExpectedContextRevision()).thenReturn(0L);
+        when(turn.getProcessingStartedAt()).thenReturn(started);
+        DialogueTurnAttempt attempt = new DialogueTurnAttempt(turn);
+
+        attempt.complete("response-1", 125.5, 8.25, started.plusSeconds(1));
+
+        assertThat(attempt.getStatus()).isEqualTo(DialogueTurnStatus.COMPLETED);
+        assertThat(attempt.getProviderMs()).isEqualTo(125.5);
+        assertThat(attempt.getRetrievalMs()).isEqualTo(8.25);
+    }
 }

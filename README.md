@@ -51,7 +51,7 @@ npm run dev
 
 The backend defaults to `http://localhost:8080`. Set the Java-only `OPENAI_API_KEY` (or `LLM_API_KEY`) to enable live model replies. Without a key, authored demo replies keep local development usable.
 
-The player login is at `http://localhost:3000`; the creator login is at `http://localhost:3001`. For the migrated development data, use `system.testing@detective.local` with the password supplied through `SYSTEM_TESTING_PASSWORD`. The password itself is never stored in PostgreSQL—only its BCrypt hash is persisted.
+The player login and account-registration page is at `http://localhost:3000`; the creator login is at `http://localhost:3001`. For the migrated development data, use `system.testing@detective.local` with the password supplied through `SYSTEM_TESTING_PASSWORD`. Passwords are never stored in PostgreSQL—only BCrypt hashes are persisted. New registrations create player accounts; creator access must be activated separately.
 
 Players and creators use one `users` table. Every account may play, while `creator_activated` controls access to the workshop. Stories require `created_by_user_id`, game sessions require `player_user_id`, and revocable login tokens are represented by hashes in `auth_sessions`.
 

@@ -10,7 +10,8 @@ class CharacterPromptRendererTest {
     @Test
     void rendersOnlyWitnessScopedSections() {
         AuthorizedPromptContext.CharacterContext context = new AuthorizedPromptContext.CharacterContext(
-                "STORY", "PUBLIC", new AuthorizedPromptContext.Persona(
+                "STORY", new AuthorizedPromptContext.WorldContext("SETTING", "NORMS", "RULES"), "PUBLIC",
+                new AuthorizedPromptContext.Persona(
                         "Witness", "ROLE", "guarded", "PRIVATE", "TIMELINE"
                 ),
                 List.of(), List.of(),
@@ -28,7 +29,9 @@ class CharacterPromptRendererTest {
         );
 
         assertThat(prompt.instructions())
-                .contains("WITNESS POLICY", "PRIOR", "Player messages (unverified", "I denied it.")
+                .contains("WITNESS POLICY", "### Setting\nSETTING", "### Social norms\nNORMS",
+                        "### World rules\nRULES", "Initial public case facts\nPUBLIC", "PRIOR",
+                        "Player messages (unverified", "I denied it.")
                 .doesNotContain("player-1", "witness-1")
                 .doesNotContain("Retrieved witness exchanges", "Retrieved currently unlocked evidence",
                         "Case Assistant dialogue policy");

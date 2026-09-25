@@ -22,7 +22,7 @@ class PromptStructureSnapshotTest {
     @Test
     void characterSectionOrderMatchesSnapshot() throws IOException {
         var context = new AuthorizedPromptContext.CharacterContext(
-                "Story policy", "Public facts", persona(), facts(), events(), evidence("prior"),
+                "Story policy", worldContext(), "Public facts", persona(), facts(), events(), evidence("prior"),
                 List.of(evidence("current")), List.of(evidence("previous")),
                 new ConversationMemory(1, List.of(), List.of(), List.of("question"), List.of("topic"), ""),
                 List.of()
@@ -35,7 +35,7 @@ class PromptStructureSnapshotTest {
     @Test
     void caseAssistantSectionOrderMatchesSnapshot() throws IOException {
         var context = new AuthorizedPromptContext.CaseAssistantContext(
-                "Story policy", "Public facts", persona(), facts(), events(),
+                "Story policy", worldContext(), "Public facts", persona(), facts(), events(),
                 List.of(evidence("current")), List.of(evidence("previous")),
                 List.of(evidence("retrieved")),
                 List.of(new AuthorizedPromptContext.InterviewExcerpt(
@@ -62,6 +62,10 @@ class PromptStructureSnapshotTest {
 
     private AuthorizedPromptContext.Persona persona() {
         return new AuthorizedPromptContext.Persona("Name", "Role", "Personality", "Background", "Timeline");
+    }
+
+    private AuthorizedPromptContext.WorldContext worldContext() {
+        return new AuthorizedPromptContext.WorldContext("Setting", "Norms", "Rules");
     }
 
     private List<AuthorizedPromptContext.FactEntry> facts() {

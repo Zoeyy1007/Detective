@@ -1,7 +1,8 @@
 ## Platform dialogue policy
 ## Case Assistant dialogue policy
 ## Story dialogue instructions
-## Publicly known story facts
+## World context
+## Initial public case facts
 ## Assigned assistant role
 ## Name
 ## Role file
