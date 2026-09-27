@@ -166,9 +166,9 @@ docker compose up -d postgres
 .\mvnw.cmd test
 ```
 
-The Phase 7 suite uses Testcontainers to verify dialogue-turn uniqueness against the real Flyway
-schema. Those tests run when Docker is available and are skipped otherwise. Provider-contract tests
-use a localhost HTTP server and never contact an external model.
+The database integration tests use Testcontainers and require Docker. They start a fresh PostgreSQL
+container and Spring context for each test class, including checks against the real Flyway schema.
+Provider-contract tests use a localhost HTTP server and never contact an external model.
 
 Live dialogue behavior evaluation is opt-in because it consumes model tokens and can be
 non-deterministic:
