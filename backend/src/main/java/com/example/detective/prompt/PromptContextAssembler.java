@@ -3,6 +3,7 @@ package com.example.detective.prompt;
 import com.example.detective.config.LlmProperties;
 import com.example.detective.llm.LlmMessage;
 import com.example.detective.model.CharacterFact;
+import com.example.detective.model.CharacterRelationship;
 import com.example.detective.model.Conversation;
 import com.example.detective.model.ConversationSummary;
 import com.example.detective.model.DetectiveCharacter;
@@ -14,10 +15,12 @@ import com.example.detective.model.Message;
 import com.example.detective.model.SessionEvent;
 import com.example.detective.model.TimelineEvent;
 import com.example.detective.repository.CharacterFactRepository;
+import com.example.detective.repository.CharacterRelationshipRepository;
 import com.example.detective.repository.ConversationSummaryRepository;
 import com.example.detective.repository.EventCharacterKnowledgeRepository;
 import com.example.detective.repository.FactRepository;
 import com.example.detective.repository.MessageRepository;
+import com.example.detective.repository.RelationshipEventLinkRepository;
 import com.example.detective.repository.SessionEvidenceRepository;
 import com.example.detective.repository.SessionEventRepository;
 import com.example.detective.repository.SessionFactRepository;
@@ -37,6 +40,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class PromptContextAssembler {
     private final CharacterFactRepository characterFactRepository;
+    private final CharacterRelationshipRepository relationshipRepository;
+    private final RelationshipEventLinkRepository relationshipEventRepository;
     private final FactRepository factRepository;
     private final TimelineEventRepository timelineEventRepository;
     private final EventCharacterKnowledgeRepository eventKnowledgeRepository;
@@ -49,6 +54,8 @@ public class PromptContextAssembler {
 
     public PromptContextAssembler(
             CharacterFactRepository characterFactRepository,
+            CharacterRelationshipRepository relationshipRepository,
+            RelationshipEventLinkRepository relationshipEventRepository,
             FactRepository factRepository,
             TimelineEventRepository timelineEventRepository,
             EventCharacterKnowledgeRepository eventKnowledgeRepository,
@@ -60,6 +67,8 @@ public class PromptContextAssembler {
             LlmProperties properties
     ) {
         this.characterFactRepository = characterFactRepository;
+        this.relationshipRepository = relationshipRepository;
+        this.relationshipEventRepository = relationshipEventRepository;
         this.factRepository = factRepository;
         this.timelineEventRepository = timelineEventRepository;
         this.eventKnowledgeRepository = eventKnowledgeRepository;
@@ -112,6 +121,7 @@ public class PromptContextAssembler {
             return new AuthorizedPromptContext.CharacterContext(
                     session.getStoryVersion().getGameInstructionsMarkdown(),
                     worldContext, session.getStoryVersion().getInitialPublicFactsMarkdown(), persona, facts, events,
+                    authorizedRelationships(session, character, events),
                     evidenceEntry(character.getPriorStatementEvidence()), currentEvidence, previousEvidence,
                     memory, recent
             );
@@ -129,6 +139,32 @@ public class PromptContextAssembler {
                 interviewExcerpts,
                 memory,
                 recent
+        );
+    }
+
+    private List<AuthorizedPromptContext.RelationshipEntry> authorizedRelationships(
+            GameSession session, DetectiveCharacter character, List<AuthorizedPromptContext.EventEntry> events
+    ) {
+        Map<String, AuthorizedPromptContext.EventEntry> authorizedEvents = events.stream()
+                .collect(java.util.stream.Collectors.toMap(AuthorizedPromptContext.EventEntry::key,
+                        java.util.function.Function.identity()));
+        return relationshipRepository.findAllByStoryVersion_IdAndKnower_Id(
+                session.getStoryVersion().getId(), character.getId()
+        ).stream().sorted(Comparator.comparing(item -> item.getKnownCharacter().getName()))
+                .map(item -> relationshipEntry(item, authorizedEvents)).toList();
+    }
+
+    private AuthorizedPromptContext.RelationshipEntry relationshipEntry(
+            CharacterRelationship relationship, Map<String, AuthorizedPromptContext.EventEntry> authorizedEvents
+    ) {
+        return new AuthorizedPromptContext.RelationshipEntry(
+                relationship.getKnownCharacter().getName(), relationship.getRelationshipLabel(),
+                relationship.getViewOfCharacter(),
+                relationshipEventRepository.findAllByRelationship_Id(relationship.getId()).stream()
+                        .filter(link -> authorizedEvents.containsKey(link.getEvent().getKey()))
+                        .map(link -> new AuthorizedPromptContext.RelationshipEventEntry(
+                                authorizedEvents.get(link.getEvent().getKey()).title(), link.getInterpretation()
+                        )).toList()
         );
     }
 

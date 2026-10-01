@@ -18,6 +18,8 @@ The separate Events tab records earlier events that have a known date but may no
 
 Characters can be witnesses, suspects, a single victim, or a custom relationship. Character and public-fact relationship keys are generated internally and are not author inputs. The Public facts tab is starting/searchable knowledge: creators enter a title, optional description, and related characters. Evidence also selects related characters from its own editor.
 
+The Relationships tab shows a directed character-by-character matrix. Each off-diagonal cell says whether its row character knows its column character; opening a cell edits both directions independently. A known relationship may include an optional relationship label, that character's private opinion, and links to earlier or timeline events they know. Only the speaking character's outgoing relationships enter their dialogue context.
+
 The creator app opens on an email/password login page. It sends the resulting bearer token to the Java API, lists the signed-in creator's stories plus bundled samples, and saves all authoring sections to the normalized PostgreSQL schema. Bundled samples are read-only unless the signed-in account owns them.
 
 The Game state tab uses a custom fixed-level tree without React Flow. Every story begins with state 1. A creator can add up to ten children beneath each node, click any node to open its detail view, choose the incoming timeline-event condition, and select the evidence unlocked by that state. The tree supports horizontal and vertical panning when it grows beyond the viewport.

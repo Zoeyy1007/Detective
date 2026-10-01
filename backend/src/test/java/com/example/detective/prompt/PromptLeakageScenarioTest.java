@@ -17,10 +17,12 @@ import com.example.detective.model.SessionEvidence;
 import com.example.detective.model.StoryVersion;
 import com.example.detective.model.TimelineEvent;
 import com.example.detective.repository.CharacterFactRepository;
+import com.example.detective.repository.CharacterRelationshipRepository;
 import com.example.detective.repository.ConversationSummaryRepository;
 import com.example.detective.repository.EventCharacterKnowledgeRepository;
 import com.example.detective.repository.FactRepository;
 import com.example.detective.repository.MessageRepository;
+import com.example.detective.repository.RelationshipEventLinkRepository;
 import com.example.detective.repository.SessionEvidenceRepository;
 import com.example.detective.repository.SessionEventRepository;
 import com.example.detective.repository.SessionFactRepository;
@@ -62,6 +64,8 @@ class PromptLeakageScenarioTest {
     @Test
     void assemblerAndRendererExcludeOtherCharacterKnowledgeAndLockedEvidence() {
         CharacterFactRepository characterFacts = mock(CharacterFactRepository.class);
+        CharacterRelationshipRepository relationships = mock(CharacterRelationshipRepository.class);
+        RelationshipEventLinkRepository relationshipEvents = mock(RelationshipEventLinkRepository.class);
         FactRepository facts = mock(FactRepository.class);
         TimelineEventRepository events = mock(TimelineEventRepository.class);
         EventCharacterKnowledgeRepository eventKnowledge = mock(EventCharacterKnowledgeRepository.class);
@@ -71,7 +75,7 @@ class PromptLeakageScenarioTest {
         MessageRepository messages = mock(MessageRepository.class);
         ConversationSummaryRepository summaries = mock(ConversationSummaryRepository.class);
         PromptContextAssembler assembler = new PromptContextAssembler(
-                characterFacts, facts, events, eventKnowledge, sessionEvents, sessionEvidence,
+                characterFacts, relationships, relationshipEvents, facts, events, eventKnowledge, sessionEvents, sessionEvidence,
                 sessionFacts, messages, summaries, new LlmProperties()
         );
         UUID storyId = UUID.randomUUID();

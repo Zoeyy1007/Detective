@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import com.example.detective.config.LlmProperties;
 import com.example.detective.model.CharacterFact;
+import com.example.detective.model.CharacterRelationship;
 import com.example.detective.model.Conversation;
 import com.example.detective.model.DetectiveCharacter;
 import com.example.detective.model.Evidence;
@@ -15,6 +16,7 @@ import com.example.detective.model.EventCharacterKnowledge;
 import com.example.detective.model.Fact;
 import com.example.detective.model.GameSession;
 import com.example.detective.model.Message;
+import com.example.detective.model.RelationshipEventLink;
 import com.example.detective.model.ConversationSummary;
 import com.example.detective.model.SessionEvent;
 import com.example.detective.model.SessionEvidence;
@@ -22,10 +24,12 @@ import com.example.detective.model.SessionFact;
 import com.example.detective.model.StoryVersion;
 import com.example.detective.model.TimelineEvent;
 import com.example.detective.repository.CharacterFactRepository;
+import com.example.detective.repository.CharacterRelationshipRepository;
 import com.example.detective.repository.ConversationSummaryRepository;
 import com.example.detective.repository.EventCharacterKnowledgeRepository;
 import com.example.detective.repository.FactRepository;
 import com.example.detective.repository.MessageRepository;
+import com.example.detective.repository.RelationshipEventLinkRepository;
 import com.example.detective.repository.SessionEvidenceRepository;
 import com.example.detective.repository.SessionEventRepository;
 import com.example.detective.repository.SessionFactRepository;
@@ -41,6 +45,8 @@ import org.junit.jupiter.api.Test;
 
 class PromptContextAssemblerTest {
     private final CharacterFactRepository characterFacts = mock(CharacterFactRepository.class);
+    private final CharacterRelationshipRepository relationships = mock(CharacterRelationshipRepository.class);
+    private final RelationshipEventLinkRepository relationshipEvents = mock(RelationshipEventLinkRepository.class);
     private final FactRepository facts = mock(FactRepository.class);
     private final TimelineEventRepository events = mock(TimelineEventRepository.class);
     private final EventCharacterKnowledgeRepository eventKnowledge = mock(EventCharacterKnowledgeRepository.class);
@@ -55,7 +61,7 @@ class PromptContextAssemblerTest {
     @BeforeEach
     void setUp() {
         assembler = new PromptContextAssembler(
-                characterFacts, facts, events, eventKnowledge, sessionEvents, sessionEvidence,
+                characterFacts, relationships, relationshipEvents, facts, events, eventKnowledge, sessionEvents, sessionEvidence,
                 sessionFacts, messages, summaries, new LlmProperties()
         );
     }
@@ -215,6 +221,51 @@ class PromptContextAssemblerTest {
         assertThat(context.events()).singleElement()
                 .extracting(AuthorizedPromptContext.EventEntry::concealed)
                 .isEqualTo(false);
+    }
+
+    @Test
+    void relationshipPromptContainsOnlyTheIntervieweesPerspectiveAndAuthorizedEvents() {
+        Fixture adrian = fixture("adrian", "WITNESS");
+        DetectiveCharacter vivienne = mock(DetectiveCharacter.class);
+        when(vivienne.getName()).thenReturn("Vivienne");
+        TimelineEvent sharedEvent = event("prize", true, 1);
+        TimelineEvent privateEvent = event("private", false, 2);
+        when(events.findAllByStoryVersion_Id(adrian.storyId)).thenReturn(List.of(sharedEvent, privateEvent));
+
+        CharacterRelationship adrianView = mock(CharacterRelationship.class);
+        when(adrianView.getId()).thenReturn(UUID.randomUUID());
+        when(adrianView.getKnownCharacter()).thenReturn(vivienne);
+        when(adrianView.getRelationshipLabel()).thenReturn("Vivienne's teammate");
+        when(adrianView.getViewOfCharacter()).thenReturn("I think Vivienne is selfish.");
+        when(relationships.findAllByStoryVersion_IdAndKnower_Id(adrian.storyId, adrian.characterId))
+                .thenReturn(List.of(adrianView));
+
+        RelationshipEventLink sharedLink = mock(RelationshipEventLink.class);
+        when(sharedLink.getEvent()).thenReturn(sharedEvent);
+        when(sharedLink.getInterpretation()).thenReturn("She kept the prize.");
+        RelationshipEventLink privateLink = mock(RelationshipEventLink.class);
+        when(privateLink.getEvent()).thenReturn(privateEvent);
+        when(privateLink.getInterpretation()).thenReturn("FORBIDDEN_EVENT_INTERPRETATION");
+        when(relationshipEvents.findAllByRelationship_Id(adrianView.getId()))
+                .thenReturn(List.of(sharedLink, privateLink));
+
+        AuthorizedPromptContext.CharacterContext context = (AuthorizedPromptContext.CharacterContext) assembler.assemble(
+                adrian.session, adrian.character, adrian.conversation, List.of(), List.of(),
+                presentation(null, List.of()), decision(Set.of())
+        );
+        String prompt = new CharacterPromptRenderer().render("", "", context).instructions();
+        assertThat(prompt).contains("Vivienne's teammate", "I think Vivienne is selfish.", "She kept the prize.");
+        assertThat(prompt).doesNotContain("FORBIDDEN_EVENT_INTERPRETATION");
+
+        Fixture other = fixture("vivienne", "WITNESS");
+        when(other.session.getStoryVersion().getId()).thenReturn(adrian.storyId);
+        AuthorizedPromptContext.CharacterContext otherContext =
+                (AuthorizedPromptContext.CharacterContext) assembler.assemble(
+                        other.session, other.character, other.conversation, List.of(), List.of(),
+                        presentation(null, List.of()), decision(Set.of())
+                );
+        String otherPrompt = new CharacterPromptRenderer().render("", "", otherContext).instructions();
+        assertThat(otherPrompt).doesNotContain("Vivienne's teammate", "I think Vivienne is selfish.");
     }
 
     @Test

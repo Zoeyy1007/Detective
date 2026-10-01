@@ -88,7 +88,7 @@ public class PromptBudgeter {
     ) {
         return new AuthorizedPromptContext.CharacterContext(
                 source.storyInstructions(), source.worldContext(), source.initialPublicFacts(), source.persona(),
-                source.facts(), source.events(),
+                source.facts(), source.events(), source.relationships(),
                 source.priorStatement(), source.presentedEvidence(), previousEvidence, memory, messages
         );
     }

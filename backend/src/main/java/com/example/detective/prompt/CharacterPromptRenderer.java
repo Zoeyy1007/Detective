@@ -20,6 +20,7 @@ public class CharacterPromptRenderer {
         PromptSectionFormatter.add(sections, "Assigned persona", PromptSectionFormatter.persona(context.persona()));
         PromptSectionFormatter.add(sections, "Authorized normalized facts", PromptSectionFormatter.facts(context.facts()));
         PromptSectionFormatter.add(sections, "Authorized timeline events", PromptSectionFormatter.events(context.events()));
+        PromptSectionFormatter.add(sections, "Your relationships", PromptSectionFormatter.relationships(context.relationships()));
         if (context.priorStatement() != null) {
             PromptSectionFormatter.add(sections, "Your prior on-record statement",
                     PromptSectionFormatter.evidence(context.priorStatement()));

@@ -6,6 +6,7 @@ import com.example.detective.exception.InvalidCreatorDocumentException;
 import com.example.detective.exception.ResourceNotFoundException;
 import com.example.detective.game.ConditionEvaluator;
 import com.example.detective.model.CharacterFact;
+import com.example.detective.model.CharacterRelationship;
 import com.example.detective.model.DetectiveCharacter;
 import com.example.detective.model.Evidence;
 import com.example.detective.model.EvidenceFact;
@@ -14,6 +15,7 @@ import com.example.detective.model.Fact;
 import com.example.detective.model.GameStateDefinition;
 import com.example.detective.model.GameStateTransition;
 import com.example.detective.model.RuleAction;
+import com.example.detective.model.RelationshipEventLink;
 import com.example.detective.model.RuleDefinition;
 import com.example.detective.model.Story;
 import com.example.detective.model.StoryVersion;
@@ -21,6 +23,7 @@ import com.example.detective.model.TimelineEvent;
 import com.example.detective.model.UserAccount;
 import com.example.detective.repository.CharacterFactRepository;
 import com.example.detective.repository.CharacterRepository;
+import com.example.detective.repository.CharacterRelationshipRepository;
 import com.example.detective.repository.EvidenceFactRepository;
 import com.example.detective.repository.EvidenceRepository;
 import com.example.detective.repository.EventCharacterKnowledgeRepository;
@@ -28,6 +31,7 @@ import com.example.detective.repository.FactRepository;
 import com.example.detective.repository.GameStateRepository;
 import com.example.detective.repository.GameStateTransitionRepository;
 import com.example.detective.repository.RuleActionRepository;
+import com.example.detective.repository.RelationshipEventLinkRepository;
 import com.example.detective.repository.RuleRepository;
 import com.example.detective.repository.StoryRepository;
 import com.example.detective.repository.StoryVersionRepository;
@@ -77,6 +81,8 @@ public class CreatorService {
     private final GameStateRepository gameStateRepository;
     private final GameStateTransitionRepository gameStateTransitionRepository;
     private final CharacterFactRepository characterFactRepository;
+    private final CharacterRelationshipRepository relationshipRepository;
+    private final RelationshipEventLinkRepository relationshipEventRepository;
     private final EvidenceFactRepository evidenceFactRepository;
     private final RuleRepository ruleRepository;
     private final RuleActionRepository ruleActionRepository;
@@ -94,6 +100,8 @@ public class CreatorService {
             GameStateRepository gameStateRepository,
             GameStateTransitionRepository gameStateTransitionRepository,
             CharacterFactRepository characterFactRepository,
+            CharacterRelationshipRepository relationshipRepository,
+            RelationshipEventLinkRepository relationshipEventRepository,
             EvidenceFactRepository evidenceFactRepository,
             RuleRepository ruleRepository,
             RuleActionRepository ruleActionRepository,
@@ -110,6 +118,8 @@ public class CreatorService {
         this.gameStateRepository = gameStateRepository;
         this.gameStateTransitionRepository = gameStateTransitionRepository;
         this.characterFactRepository = characterFactRepository;
+        this.relationshipRepository = relationshipRepository;
+        this.relationshipEventRepository = relationshipEventRepository;
         this.evidenceFactRepository = evidenceFactRepository;
         this.ruleRepository = ruleRepository;
         this.ruleActionRepository = ruleActionRepository;
@@ -183,9 +193,10 @@ public class CreatorService {
         List<EvidenceInput> evidence = safe(request.evidence());
         List<TimelineInput> timeline = safe(request.timeline());
         List<EventInput> events = safe(request.events());
+        List<RelationshipInput> relationships = safe(request.relationships());
         List<StateInput> states = ensureRootState(safe(request.states()));
         List<RuleInput> rules = safe(request.rules());
-        validateDocument(version, characters, facts, evidence, timeline, events, states, rules, false);
+        validateDocument(version, characters, facts, evidence, timeline, events, relationships, states, rules, false);
         story.updateCreatorMetadata(title, request.description());
         draft.update(
                 version.introMarkdown(), version.settingMarkdown(), version.socialNormsMarkdown(),
@@ -194,7 +205,7 @@ public class CreatorService {
                 version.victimName(), version.incidentLocation(), version.incidentWindow(),
                 parseDate(version.timelineStartDate())
         );
-        replaceContent(draft, characters, facts, evidence, timeline, events, states, rules);
+        replaceContent(draft, characters, facts, evidence, timeline, events, relationships, states, rules);
         return toDocument(story, draft, creatorId);
     }
 
@@ -212,6 +223,7 @@ public class CreatorService {
                 document.evidence().stream().map(this::toInput).toList(),
                 document.timeline().stream().map(this::toInput).toList(),
                 document.events().stream().map(this::toInput).toList(),
+                document.relationships().stream().map(this::toInput).toList(),
                 document.states().stream().map(this::toInput).toList(),
                 document.rules().stream().map(this::toInput).toList(),
                 true
@@ -227,6 +239,7 @@ public class CreatorService {
             List<EvidenceInput> evidence,
             List<TimelineInput> timeline,
             List<EventInput> events,
+            List<RelationshipInput> relationships,
             List<StateInput> states,
             List<RuleInput> rules,
             boolean publishing
@@ -317,6 +330,30 @@ public class CreatorService {
             validateEventKnowledge(
                     "event " + item.key(), item.knowledge(), characterKeys, evidenceKeys, factKeys
             );
+        });
+        Map<String, Set<String>> knownEventsByCharacter = new HashMap<>();
+        timeline.forEach(item -> recordKnownEvent(item.key(), item.publiclyKnown(), item.knowledge(),
+                characterKeys, knownEventsByCharacter));
+        events.forEach(item -> recordKnownEvent(item.key(), item.publiclyKnown(), item.knowledge(),
+                characterKeys, knownEventsByCharacter));
+        Set<String> relationshipPairs = new HashSet<>();
+        relationships.forEach(item -> {
+            String knower = required(item.knowerCharacterKey(), "Relationship knower");
+            String known = required(item.knownCharacterKey(), "Relationship known character");
+            requireReferences(List.of(knower, known), characterKeys, "relationship character");
+            if (knower.equals(known)) throw invalid("A character cannot have a relationship with themselves.");
+            if (!relationshipPairs.add(knower + "\u0000" + known)) {
+                throw invalid("Duplicate relationship from " + knower + " to " + known + ".");
+            }
+            Set<String> linkedEvents = new HashSet<>();
+            for (RelationshipEventInput link : safe(item.relatedEvents())) {
+                String eventKey = required(link.eventKey(), "Relationship event");
+                if (!eventKeys.contains(eventKey)) throw invalid("Unknown relationship event: " + eventKey);
+                if (!linkedEvents.add(eventKey)) throw invalid("Duplicate relationship event: " + eventKey);
+                if (!knownEventsByCharacter.getOrDefault(knower, Set.of()).contains(eventKey)) {
+                    throw invalid("Character " + knower + " does not know relationship event " + eventKey + ".");
+                }
+            }
         });
         Set<Integer> stateNumbers = new HashSet<>();
         List<StateInput> roots = states.stream().filter(item -> text(item.parentKey()).isBlank()).toList();
@@ -430,6 +467,7 @@ public class CreatorService {
             List<EvidenceInput> evidence,
             List<TimelineInput> timeline,
             List<EventInput> events,
+            List<RelationshipInput> relationships,
             List<StateInput> states,
             List<RuleInput> rules
     ) {
@@ -439,6 +477,8 @@ public class CreatorService {
         gameStateTransitionRepository.deleteAllByStoryVersion_Id(versionId);
         gameStateRepository.deleteAllByStoryVersion_Id(versionId);
         characterFactRepository.deleteAllByCharacter_StoryVersion_Id(versionId);
+        relationshipEventRepository.deleteAllByRelationship_StoryVersion_Id(versionId);
+        relationshipRepository.deleteAllByStoryVersion_Id(versionId);
         evidenceFactRepository.deleteAllByEvidence_StoryVersion_Id(versionId);
         eventKnowledgeRepository.deleteAllByEvent_StoryVersion_Id(versionId);
         timelineRepository.deleteAllByStoryVersion_Id(versionId);
@@ -450,6 +490,8 @@ public class CreatorService {
         gameStateTransitionRepository.flush();
         gameStateRepository.flush();
         eventKnowledgeRepository.flush();
+        relationshipEventRepository.flush();
+        relationshipRepository.flush();
         characterRepository.flush();
         evidenceRepository.flush();
         factRepository.flush();
@@ -540,6 +582,18 @@ public class CreatorService {
             saveEventKnowledge(savedEvent, input.knowledge(), charactersByKey);
             eventsByKey.put(savedEvent.getKey(), savedEvent);
         }
+        for (RelationshipInput input : relationships) {
+            CharacterRelationship relationship = relationshipRepository.save(new CharacterRelationship(
+                    version, charactersByKey.get(input.knowerCharacterKey()),
+                    charactersByKey.get(input.knownCharacterKey()),
+                    blankToNull(input.relationshipLabel()), blankToNull(input.viewOfCharacter())
+            ));
+            for (RelationshipEventInput link : safe(input.relatedEvents())) {
+                relationshipEventRepository.save(new RelationshipEventLink(
+                        relationship, eventsByKey.get(link.eventKey()), blankToNull(link.interpretation())
+                ));
+            }
+        }
         Map<String, GameStateDefinition> statesByKey = states.stream()
                 .map(input -> gameStateRepository.save(new GameStateDefinition(
                         version, required(input.key(), "Game state key"), input.stateNumber()
@@ -588,6 +642,7 @@ public class CreatorService {
                 document.evidence().stream().map(this::toInput).toList(),
                 document.timeline().stream().map(this::toInput).toList(),
                 document.events().stream().map(this::toInput).toList(),
+                document.relationships().stream().map(this::toInput).toList(),
                 document.states().stream().map(this::toInput).toList(),
                 document.rules().stream().map(this::toInput).toList()
         );
@@ -692,6 +747,18 @@ public class CreatorService {
                                 item.getCharacters().stream().map(DetectiveCharacter::getKey).sorted().toList(),
                                 item.isPubliclyKnown(), toKnowledgeDocuments(item)
                         )).toList(),
+                relationshipRepository.findAllByStoryVersion_Id(version.getId()).stream()
+                        .sorted(Comparator.comparing((CharacterRelationship item) -> item.getKnower().getKey())
+                                .thenComparing(item -> item.getKnownCharacter().getKey()))
+                        .map(item -> new RelationshipDocument(
+                                item.getId(), item.getKnower().getKey(), item.getKnownCharacter().getKey(),
+                                item.getRelationshipLabel(), item.getViewOfCharacter(),
+                                relationshipEventRepository.findAllByRelationship_Id(item.getId()).stream()
+                                        .sorted(Comparator.comparing(link -> link.getEvent().getKey()))
+                                        .map(link -> new RelationshipEventDocument(
+                                                link.getEvent().getKey(), link.getInterpretation()
+                                        )).toList()
+                        )).toList(),
                 stateDocuments,
                 rules
         );
@@ -754,6 +821,24 @@ public class CreatorService {
                         item.characterKey(), item.concealed(), item.coverStory(), item.revealCondition()
                 )).toList()
         );
+    }
+
+    private RelationshipInput toInput(RelationshipDocument value) {
+        return new RelationshipInput(
+                value.knowerCharacterKey(), value.knownCharacterKey(), value.relationshipLabel(),
+                value.viewOfCharacter(), value.relatedEvents().stream()
+                        .map(link -> new RelationshipEventInput(link.eventKey(), link.interpretation())).toList()
+        );
+    }
+
+    private void recordKnownEvent(
+            String eventKey, boolean publiclyKnown, List<EventKnowledgeInput> knowledge,
+            Set<String> characterKeys, Map<String, Set<String>> knownEventsByCharacter
+    ) {
+        if (publiclyKnown) characterKeys.forEach(key -> knownEventsByCharacter
+                .computeIfAbsent(key, ignored -> new HashSet<>()).add(eventKey));
+        safe(knowledge).forEach(item -> knownEventsByCharacter
+                .computeIfAbsent(item.characterKey(), ignored -> new HashSet<>()).add(eventKey));
     }
 
     private List<EventKnowledgeDocument> toKnowledgeDocuments(TimelineEvent event) {
