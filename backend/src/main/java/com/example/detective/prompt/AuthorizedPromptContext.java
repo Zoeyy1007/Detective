@@ -181,12 +181,13 @@ public sealed interface AuthorizedPromptContext
 
     record RelationshipEntry(
             String knownCharacterName, String relationshipLabel, String viewOfCharacter,
-            List<RelationshipEventEntry> relatedEvents
+            List<FactEntry> relatedFacts, List<RelationshipEventEntry> relatedEvents
     ) {
         public RelationshipEntry {
             knownCharacterName = text(knownCharacterName);
             relationshipLabel = text(relationshipLabel);
             viewOfCharacter = text(viewOfCharacter);
+            relatedFacts = List.copyOf(relatedFacts);
             relatedEvents = List.copyOf(relatedEvents);
         }
     }

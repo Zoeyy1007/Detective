@@ -24,7 +24,7 @@ public class GameStateTransition extends BaseEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "event_id", nullable = false)
-    private TimelineEvent event;
+    private StoryEvent event;
 
     @Column(name = "child_order", nullable = false)
     private int childOrder;
@@ -34,7 +34,7 @@ public class GameStateTransition extends BaseEntity {
 
     public GameStateTransition(
             StoryVersion storyVersion, GameStateDefinition sourceState, GameStateDefinition targetState,
-            TimelineEvent event, int childOrder
+            StoryEvent event, int childOrder
     ) {
         this.storyVersion = storyVersion;
         this.sourceState = sourceState;
@@ -46,6 +46,6 @@ public class GameStateTransition extends BaseEntity {
     public StoryVersion getStoryVersion() { return storyVersion; }
     public GameStateDefinition getSourceState() { return sourceState; }
     public GameStateDefinition getTargetState() { return targetState; }
-    public TimelineEvent getEvent() { return event; }
+    public StoryEvent getEvent() { return event; }
     public int getChildOrder() { return childOrder; }
 }

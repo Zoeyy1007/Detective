@@ -171,7 +171,7 @@ export function CreatorDashboard({ user, onLogout }: { user: AuthUser; onLogout:
         <div className="content-grid"><section className="editor-panel">
           {!document.owned && <div className="read-only-banner">This sample belongs to the system testing user and is available as a read-only reference.</div>}
           {document.owned && !draft && <div className="read-only-banner">This is a published snapshot. Create a draft version before editing.</div>}
-          {tab === 'relationships' && <RelationshipMatrix characters={document.characters} relationships={document.relationships} events={[...document.events, ...document.timeline]} readOnly={!document.owned || !draft || busy} onChange={(relationships) => update({ relationships })} />}
+          {tab === 'relationships' && <RelationshipMatrix characters={document.characters} relationships={document.relationships} facts={document.facts} events={[...document.events, ...document.timeline]} readOnly={!document.owned || !draft || busy} onChange={(relationships) => update({ relationships })} />}
           <fieldset disabled={!document.owned || !draft || busy}>
             {tab === 'story' && <StoryEditor document={document} update={update} updateVersion={updateVersion} />}
             {tab === 'characters' && <CharactersEditor items={document.characters} facts={document.facts} evidence={document.evidence} update={(i, p) => updateItem('characters', i, p)} remove={(i) => removeItem('characters', i)} add={() => update({ characters: [...document.characters, freshCharacter(document.characters.length)] })} />}

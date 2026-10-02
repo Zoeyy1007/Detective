@@ -17,7 +17,7 @@ import com.example.detective.model.ProcessedGameCommand;
 import com.example.detective.model.SessionEvidence;
 import com.example.detective.model.SessionFact;
 import com.example.detective.model.StoryVersion;
-import com.example.detective.model.TimelineEvent;
+import com.example.detective.model.StoryEvent;
 import com.example.detective.model.UserAccount;
 import com.example.detective.repository.CharacterRepository;
 import com.example.detective.repository.EvidenceRepository;
@@ -28,7 +28,7 @@ import com.example.detective.repository.SessionEventRepository;
 import com.example.detective.repository.SessionEvidenceRepository;
 import com.example.detective.repository.SessionFactRepository;
 import com.example.detective.repository.StoryVersionRepository;
-import com.example.detective.repository.TimelineEventRepository;
+import com.example.detective.repository.StoryEventRepository;
 import com.example.detective.repository.UserRepository;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -49,7 +49,7 @@ public class GameSessionService {
     private final CharacterRepository characterRepository;
     private final EvidenceRepository evidenceRepository;
     private final FactRepository factRepository;
-    private final TimelineEventRepository timelineEventRepository;
+    private final StoryEventRepository timelineEventRepository;
     private final SessionEvidenceRepository sessionEvidenceRepository;
     private final SessionFactRepository sessionFactRepository;
     private final SessionEventRepository sessionEventRepository;
@@ -64,7 +64,7 @@ public class GameSessionService {
             CharacterRepository characterRepository,
             EvidenceRepository evidenceRepository,
             FactRepository factRepository,
-            TimelineEventRepository timelineEventRepository,
+            StoryEventRepository timelineEventRepository,
             SessionEvidenceRepository sessionEvidenceRepository,
             SessionFactRepository sessionFactRepository,
             SessionEventRepository sessionEventRepository,
@@ -123,8 +123,8 @@ public class GameSessionService {
                 .map(fact -> new SessionFact(session, fact, "INITIAL", "public-knowledge", now))
                 .toList();
         sessionFactRepository.saveAll(publicFacts);
-        List<TimelineEvent> publicEvents = timelineEventRepository.findAllByStoryVersion_Id(version.getId()).stream()
-                .filter(TimelineEvent::isPubliclyKnown)
+        List<StoryEvent> publicEvents = timelineEventRepository.findAllByStoryVersion_Id(version.getId()).stream()
+                .filter(StoryEvent::isPubliclyKnown)
                 .toList();
         publicEvents.forEach(event -> eventRecorder.record(
                 session, event.getKey(), Map.of("eventId", event.getKey(), "source", "public-knowledge"), now

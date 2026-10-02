@@ -75,6 +75,10 @@ final class PromptSectionFormatter {
             if (!relationship.viewOfCharacter().isBlank()) {
                 line.append("; your view: ").append(relationship.viewOfCharacter());
             }
+            relationship.relatedFacts().forEach(fact -> {
+                line.append("\n  Related fact: ").append(fact.statement());
+                if (!fact.description().isBlank()) line.append(" — ").append(fact.description());
+            });
             relationship.relatedEvents().forEach(event -> {
                 line.append("\n  Related event: ").append(event.eventTitle());
                 if (!event.interpretation().isBlank()) line.append("; your interpretation: ").append(event.interpretation());
