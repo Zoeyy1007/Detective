@@ -37,6 +37,11 @@ public class GameController {
         return gameSessionService.createGame(request, user.id());
     }
 
+    @GetMapping
+    public List<GameStateResponse> listGames(@AuthenticationPrincipal AuthenticatedUser user) {
+        return gameSessionService.listGames(user.id());
+    }
+
     @GetMapping("/{gameId}")
     public GameStateResponse getGame(
             @AuthenticationPrincipal AuthenticatedUser user, @PathVariable UUID gameId

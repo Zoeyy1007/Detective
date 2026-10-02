@@ -28,7 +28,10 @@ export async function POST(request: Request) {
       body.message.trim(),
       body.clientTurnId,
       presentedEvidenceKey,
-      request.headers.get("authorization"),
+      {
+        Cookie: request.headers.get("cookie") || "",
+        "X-XSRF-TOKEN": request.headers.get("x-xsrf-token") || "",
+      },
     );
     return Response.json({
       ...result.gameState,

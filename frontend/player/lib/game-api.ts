@@ -126,34 +126,45 @@ const backendUrl = (
   || process.env.NEXT_PUBLIC_BACKEND_API_URL
   || "http://localhost:8080"
 ).replace(/\/+$/, "");
-const tokenKey = "detective-auth-token";
+let csrfTokenPromise: Promise<string> | null = null;
 
 export type AuthUser = {
   userId: string;
-  email: string;
+  email: string | null;
   displayName: string;
+  guest: boolean;
   creatorActivated: boolean;
 };
 
-export function getAuthToken() {
-  return typeof window === "undefined" ? null : window.localStorage.getItem(tokenKey);
-}
-
-export function clearAuthToken() {
-  if (typeof window !== "undefined") window.localStorage.removeItem(tokenKey);
+export async function getCsrfToken() {
+  csrfTokenPromise ??= fetch(`${backendUrl}/api/auth/csrf`, {
+    credentials: "include",
+  }).then(async (response) => {
+    if (!response.ok) throw new GameApiError("Could not initialize browser security.", response.status);
+    const body = await response.json() as { token: string };
+    return body.token;
+  }).catch((error) => {
+    csrfTokenPromise = null;
+    throw error;
+  });
+  return csrfTokenPromise;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = getAuthToken();
+  const method = (init?.method || "GET").toUpperCase();
+  const suppliedHeaders = new Headers(init?.headers);
+  const csrfToken = method === "GET" || method === "HEAD" || method === "OPTIONS" || suppliedHeaders.has("X-XSRF-TOKEN")
+    ? null
+    : await getCsrfToken();
   const response = await fetch(`${backendUrl}${path}`, {
     ...init,
+    credentials: "include",
     headers: {
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(csrfToken ? { "X-XSRF-TOKEN": csrfToken } : {}),
       ...init?.headers,
     },
   });
-  if (response.status === 401) clearAuthToken();
   const text = await response.text();
   let data: T & {
     message?: string;
@@ -184,34 +195,46 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export async function login(email: string, password: string): Promise<AuthUser> {
-  const response = await fetch(`${backendUrl}/api/auth/login`, {
+  return request<AuthUser>("/api/auth/login", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password, portal: "PLAYER" }),
   });
-  const data = await response.json() as AuthUser & { token?: string; message?: string; error?: string };
-  if (!response.ok || !data.token) throw new GameApiError(data.message || data.error || "Could not sign in.", response.status);
-  window.localStorage.setItem(tokenKey, data.token);
-  return data;
 }
 
 export async function register(email: string, displayName: string, password: string): Promise<AuthUser> {
-  const response = await fetch(`${backendUrl}/api/auth/register`, {
+  return request<AuthUser>("/api/auth/register", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, displayName, password }),
   });
-  const data = await response.json() as AuthUser & { token?: string; message?: string; error?: string };
-  if (!response.ok || !data.token) throw new GameApiError(data.message || data.error || "Could not create account.", response.status);
-  window.localStorage.setItem(tokenKey, data.token);
-  return data;
 }
 
 export const currentUser = () => request<AuthUser>("/api/auth/me");
 
+export async function ensureVisitor(): Promise<AuthUser> {
+  try {
+    return await currentUser();
+  } catch (error) {
+    if (!(error instanceof GameApiError) || error.status !== 401) throw error;
+    return request<AuthUser>("/api/auth/visitor", { method: "POST" });
+  }
+}
+
 export async function logout() {
-  try { await request<void>("/api/auth/logout", { method: "POST" }); } catch { /* clear locally */ }
-  clearAuthToken();
+  await request<void>("/api/auth/logout", { method: "POST" });
+}
+
+export async function requestPasswordReset(email: string) {
+  return request<void>("/api/auth/password/forgot", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function resetPassword(token: string, password: string) {
+  return request<void>("/api/auth/password/reset", {
+    method: "POST",
+    body: JSON.stringify({ token, password }),
+  });
 }
 
 export async function createGame(storyId: StoryId) {
@@ -225,6 +248,10 @@ export async function createGame(storyId: StoryId) {
   });
   if (typeof window !== "undefined") window.localStorage.removeItem(storageKey);
   return game;
+}
+
+export function listGames() {
+  return request<GameState[]>("/api/games");
 }
 
 export function getGame(gameId: string) {
@@ -268,11 +295,11 @@ export function sendCharacterMessage(
   message: string,
   clientTurnId: string,
   presentedEvidenceKey?: string | null,
-  authorization?: string | null,
+  forwardedHeaders?: HeadersInit,
 ) {
   return request<ChatResult>(`/api/games/${encodeURIComponent(gameId)}/characters/${encodeURIComponent(characterId)}/messages`, {
     method: "POST",
-    headers: authorization ? { Authorization: authorization } : undefined,
+    headers: forwardedHeaders,
     body: JSON.stringify({ message, presentedEvidenceKey, clientTurnId }),
   });
 }

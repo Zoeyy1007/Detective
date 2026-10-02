@@ -1,6 +1,6 @@
 # Detective Player
 
-The root route is the player email/password login. Authentication is handled by the Java backend with a database-backed bearer session; after login, game sessions and progress are owned by that user. The secondary creator-login link opens the separate story workshop.
+The root route automatically creates or resumes a guest identity through a secure backend cookie. Guests can play immediately, then create an email/password account without losing their game sessions because the backend upgrades the same internal user ID. Existing accounts can sign in, and the secondary creator-login link opens the separate story workshop.
 
 Independent React + TypeScript player for the Java platform API.
 
@@ -11,7 +11,7 @@ npm run dev
 
 Start PostgreSQL and the Java backend first. The browser uses `NEXT_PUBLIC_BACKEND_API_URL`; the thin same-origin chat proxy uses `BACKEND_API_URL`. Both default to `http://localhost:8080`.
 
-Evidence, facts, status, events, interview messages, and summaries live in PostgreSQL. Existing device-local interviews are imported once when a Java session has no conversations. Browser transcript copies are compatibility caches, not authority. Investigator notes, layout preferences, and performance metrics remain device-local.
+Evidence, facts, status, events, interview messages, and summaries live in PostgreSQL. The player lists those sessions from the backend, so registered users can rediscover progress on another device. Existing device-local interviews are imported once when a Java session has no conversations. Browser transcript copies are compatibility caches, not authority. Investigator notes, layout preferences, and performance metrics remain device-local.
 
 The player generates a UUID for each submitted dialogue turn and persists an unresolved turn locally.
 Retries reuse that UUID, allowing the backend to replay completed results without another model call.

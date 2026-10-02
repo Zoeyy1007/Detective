@@ -55,8 +55,11 @@ GET   /api/backstage/metrics
 GET  /api/health
 POST /api/auth/register
 POST /api/auth/login
+POST /api/auth/visitor
 GET  /api/auth/me
 POST /api/auth/logout
+POST /api/auth/password/forgot
+POST /api/auth/password/reset
 GET  /api/stories
 GET  /api/stories/{slug}
 POST /api/games
@@ -70,8 +73,9 @@ GET  /api/games/{gameId}/characters/{characterId}/messages
 POST /api/games/{gameId}/characters/{characterId}/messages
 ```
 
-Registration creates an enabled player account, hashes its password with BCrypt, and returns a new
-database-backed bearer session. It never grants creator access; `creator_activated` must be managed
+The visitor endpoint creates a guest identity and database-backed cookie session. Registration upgrades
+the current guest in place when present, hashes new passwords with Argon2id, and rotates the session.
+Existing BCrypt hashes remain accepted during migration. Registration never grants creator access; `creator_activated` must be managed
 separately.
 
 Game creation requires a client-generated UUID in `clientRequestId`, and commands require one in
@@ -148,7 +152,7 @@ Precise timeline entries and earlier date-based events share the normalized `eve
 
 ## Login and ownership
 
-Players and creators share the `users` table. Every account can play; `creator_activated` controls access to creator endpoints. Passwords are BCrypt hashes and login returns a revocable opaque token whose SHA-256 hash is stored in `auth_sessions`.
+Guests, players, and creators share the `users` table. Every identity can play; `creator_activated` controls access to creator endpoints. Login sets a revocable opaque `HttpOnly` cookie whose SHA-256 hash is stored in `auth_sessions`. CSRF tokens protect state-changing browser requests.
 
 Set `SYSTEM_TESTING_PASSWORD` before starting the backend. Flyway assigns the two bundled sample stories and any legacy unowned stories to `system.testing@detective.local`; the configured password activates that creator login. New stories automatically store the authenticated creator in `stories.created_by_user_id`, and new game sessions store the authenticated player in `game_sessions.player_user_id`.
 
