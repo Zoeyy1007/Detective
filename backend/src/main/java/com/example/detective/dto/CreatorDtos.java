@@ -145,13 +145,15 @@ public final class CreatorDtos {
 
     public record RelationshipDocument(
             UUID id, String knowerCharacterKey, String knownCharacterKey,
-            String relationshipLabel, String viewOfCharacter, List<RelationshipEventDocument> relatedEvents
+            boolean knows, String relationshipLabel, String viewOfCharacter,
+            List<String> relatedFactKeys, List<RelationshipEventDocument> relatedEvents
     ) {
     }
 
     public record RelationshipInput(
             String knowerCharacterKey, String knownCharacterKey,
-            String relationshipLabel, String viewOfCharacter, List<RelationshipEventInput> relatedEvents
+            boolean knows, String relationshipLabel, String viewOfCharacter,
+            List<String> relatedFactKeys, List<RelationshipEventInput> relatedEvents
     ) {
     }
 

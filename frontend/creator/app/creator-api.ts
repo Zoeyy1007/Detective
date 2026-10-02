@@ -43,7 +43,9 @@ export type EventKnowledgeDocument = {
 export type RelationshipEventDocument = { eventKey: string; interpretation: string | null };
 export type RelationshipDocument = {
   id?: string; knowerCharacterKey: string; knownCharacterKey: string;
+  knows: boolean;
   relationshipLabel: string | null; viewOfCharacter: string | null;
+  relatedFactKeys: string[];
   relatedEvents: RelationshipEventDocument[];
 };
 export type StateDocument = {

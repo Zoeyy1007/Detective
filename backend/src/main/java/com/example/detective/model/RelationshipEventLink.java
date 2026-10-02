@@ -16,7 +16,7 @@ public class RelationshipEventLink extends BaseEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "event_id", nullable = false)
-    private TimelineEvent event;
+    private StoryEvent event;
 
     @Column(columnDefinition = "text")
     private String interpretation;
@@ -24,13 +24,13 @@ public class RelationshipEventLink extends BaseEntity {
     protected RelationshipEventLink() {
     }
 
-    public RelationshipEventLink(CharacterRelationship relationship, TimelineEvent event, String interpretation) {
+    public RelationshipEventLink(CharacterRelationship relationship, StoryEvent event, String interpretation) {
         this.relationship = relationship;
         this.event = event;
         this.interpretation = interpretation;
     }
 
     public CharacterRelationship getRelationship() { return relationship; }
-    public TimelineEvent getEvent() { return event; }
+    public StoryEvent getEvent() { return event; }
     public String getInterpretation() { return interpretation; }
 }

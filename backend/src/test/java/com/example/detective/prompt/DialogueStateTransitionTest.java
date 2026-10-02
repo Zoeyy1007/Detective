@@ -14,7 +14,7 @@ import com.example.detective.model.DetectiveCharacter;
 import com.example.detective.model.EventCharacterKnowledge;
 import com.example.detective.model.Fact;
 import com.example.detective.model.GameSession;
-import com.example.detective.model.TimelineEvent;
+import com.example.detective.model.StoryEvent;
 import com.example.detective.repository.CharacterFactRepository;
 import com.example.detective.repository.EventCharacterKnowledgeRepository;
 import java.util.List;
@@ -53,7 +53,7 @@ class DialogueStateTransitionTest {
         ));
         when(characterFacts.findAllByCharacter_Id(character.getId())).thenReturn(List.of(factKnowledge));
 
-        TimelineEvent event = mock(TimelineEvent.class);
+        StoryEvent event = mock(StoryEvent.class);
         when(event.getKey()).thenReturn("midnight-meeting");
         EventCharacterKnowledge eventKnowledgeLink = mock(EventCharacterKnowledge.class);
         when(eventKnowledgeLink.getEvent()).thenReturn(event);

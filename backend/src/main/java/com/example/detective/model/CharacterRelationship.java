@@ -22,6 +22,9 @@ public class CharacterRelationship extends BaseEntity {
     @JoinColumn(name = "known_character_id", nullable = false)
     private DetectiveCharacter knownCharacter;
 
+    @Column(nullable = false)
+    private boolean knows;
+
     @Column(name = "relationship_label", columnDefinition = "text")
     private String relationshipLabel;
 
@@ -33,11 +36,12 @@ public class CharacterRelationship extends BaseEntity {
 
     public CharacterRelationship(
             StoryVersion storyVersion, DetectiveCharacter knower, DetectiveCharacter knownCharacter,
-            String relationshipLabel, String viewOfCharacter
+            boolean knows, String relationshipLabel, String viewOfCharacter
     ) {
         this.storyVersion = storyVersion;
         this.knower = knower;
         this.knownCharacter = knownCharacter;
+        this.knows = knows;
         this.relationshipLabel = relationshipLabel;
         this.viewOfCharacter = viewOfCharacter;
     }
@@ -45,6 +49,7 @@ public class CharacterRelationship extends BaseEntity {
     public StoryVersion getStoryVersion() { return storyVersion; }
     public DetectiveCharacter getKnower() { return knower; }
     public DetectiveCharacter getKnownCharacter() { return knownCharacter; }
+    public boolean isKnows() { return knows; }
     public String getRelationshipLabel() { return relationshipLabel; }
     public String getViewOfCharacter() { return viewOfCharacter; }
 }

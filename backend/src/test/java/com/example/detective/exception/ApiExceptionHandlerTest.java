@@ -34,6 +34,16 @@ class ApiExceptionHandlerTest {
     }
 
     @Test
+    void invalidCreatorDocumentsReturnBadRequest() {
+        var response = handler.handleBadRequest(
+                new InvalidCreatorDocumentException("Relationships cannot contain null entries.")
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody().code()).isEqualTo("INVALID_REQUEST");
+    }
+
+    @Test
     void persistenceAndUnexpectedFailuresDoNotExposeInternalMessages() {
         var conflict = handler.handleDataConflict(new DataIntegrityViolationException("constraint_name"));
         var unexpected = handler.handleUnexpected(new IllegalStateException("database password"));
