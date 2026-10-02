@@ -129,16 +129,25 @@ function DirectionEditor({ from, to, value, facts, events, readOnly, onChange }:
       <label className="field"><span>How does {from.name} think of {to.name}? · optional, public-safe</span>
         <textarea rows={3} value={value.viewOfCharacter || ''} disabled={readOnly} onChange={(event) => patch({ viewOfCharacter: event.target.value })} placeholder="I think they are selfish because…" /></label>
       <div className="relationship-event-picker"><b>Related facts · optional</b><p>Link a private fact for secret relationship detail. Its existing character reveal rule is reused.</p>
-        {availableFacts.map((fact) => <div key={fact.key} className="relationship-event-option"><label><input type="checkbox" checked={value.relatedFactKeys.includes(fact.key)} disabled={readOnly} onChange={(input) => setFact(fact.key, input.target.checked)} />{fact.title || fact.key}<small>{fact.publiclyKnown ? 'Public fact' : 'Private fact'}</small></label></div>)}
-        {!availableFacts.length && <em>No facts are currently known to {from.name}.</em>}
+        {value.relatedFactKeys.length ? <div className="relationship-selected-list">{value.relatedFactKeys.map((key) => {
+          const fact = facts.find((item) => item.key === key);
+          return <div key={key} className="relationship-selected-item"><span>{fact?.title || key}{!availableFacts.some((item) => item.key === key) && <small> · No longer known to {from.name}</small>}</span><button type="button" disabled={readOnly} aria-label={`Remove related fact ${fact?.title || key}`} onClick={() => setFact(key, false)}>Remove</button></div>;
+        })}</div> : <em>No related facts selected.</em>}
+        {!readOnly && availableFacts.length > 0 && <details className="relationship-multiselect"><summary>Select facts ({value.relatedFactKeys.length} selected)</summary>
+          <div className="relationship-multiselect-options">{availableFacts.map((fact) => <label key={fact.key} className="relationship-multiselect-option"><input type="checkbox" checked={value.relatedFactKeys.includes(fact.key)} onChange={(input) => setFact(fact.key, input.target.checked)} /><span>{fact.title || fact.key}</span><small>{fact.publiclyKnown ? 'Public fact' : 'Private fact'}</small></label>)}</div>
+        </details>}
+        {!availableFacts.length && <em>No facts available. Add a known or revealable fact to {from.name} in Characters first.</em>}
       </div>
       <div className="relationship-event-picker"><b>Related events · optional</b><p>Select events {from.name} knows. Add their interpretation if it explains this view.</p>
-        {availableEvents.map((event) => {
-          const linked = value.relatedEvents.find((item) => item.eventKey === event.key);
-          return <div key={event.key} className="relationship-event-option"><label><input type="checkbox" checked={Boolean(linked)} disabled={readOnly} onChange={(input) => setEvent(event.key, input.target.checked)} />{event.title || event.key}<small>{'date' in event ? 'Earlier event' : 'Timeline event'}</small></label>
-            {linked && <textarea aria-label={`${from.name}'s interpretation of ${event.title}`} rows={2} disabled={readOnly} value={linked.interpretation || ''} onChange={(input) => setInterpretation(event.key, input.target.value)} placeholder="What did this event mean to them?" />}</div>;
-        })}
-        {value.relatedEvents.filter((link) => !availableEvents.some((event) => event.key === link.eventKey)).map((link) => <div key={link.eventKey} className="relationship-event-missing">Event {link.eventKey} is no longer known to {from.name}. <button type="button" disabled={readOnly} onClick={() => setEvent(link.eventKey, false)}>Remove link</button></div>)}
+        {value.relatedEvents.length ? <div className="relationship-selected-list">{value.relatedEvents.map((link) => {
+          const event = events.find((item) => item.key === link.eventKey);
+          const eligible = availableEvents.some((item) => item.key === link.eventKey);
+          return <div key={link.eventKey} className="relationship-selected-event"><div className="relationship-selected-item"><span>{event?.title || link.eventKey}{!eligible && <small> · No longer known to {from.name}</small>}</span><button type="button" disabled={readOnly} aria-label={`Remove related event ${event?.title || link.eventKey}`} onClick={() => setEvent(link.eventKey, false)}>Remove</button></div>
+            <textarea aria-label={`${from.name}'s interpretation of ${event?.title || link.eventKey}`} rows={2} disabled={readOnly} value={link.interpretation || ''} onChange={(input) => setInterpretation(link.eventKey, input.target.value)} placeholder="What did this event mean to them?" /></div>;
+        })}</div> : <em>No related events selected.</em>}
+        {!readOnly && availableEvents.length > 0 && <details className="relationship-multiselect"><summary>Select events ({value.relatedEvents.length} selected)</summary>
+          <div className="relationship-multiselect-options">{availableEvents.map((event) => <label key={event.key} className="relationship-multiselect-option"><input type="checkbox" checked={value.relatedEvents.some((item) => item.eventKey === event.key)} onChange={(input) => setEvent(event.key, input.target.checked)} /><span>{event.title || event.key}</span><small>{'date' in event ? 'Earlier event' : 'Timeline event'}</small></label>)}</div>
+        </details>}
         {!availableEvents.length && <em>No events are currently known to {from.name}.</em>}
       </div>
     </>}
