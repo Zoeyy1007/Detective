@@ -22,7 +22,7 @@ public final class CreatorDtos {
             UUID id, String title, String description, boolean sample, boolean owned,
             VersionDocument version, List<CharacterDocument> characters, List<FactDocument> facts,
             List<EvidenceDocument> evidence, List<TimelineDocument> timeline, List<EventDocument> events,
-            List<StateDocument> states, List<RuleDocument> rules
+            List<RelationshipDocument> relationships, List<StateDocument> states, List<RuleDocument> rules
     ) {
     }
 
@@ -30,8 +30,15 @@ public final class CreatorDtos {
             String title, String description,
             VersionInput version, List<CharacterInput> characters, List<FactInput> facts,
             List<EvidenceInput> evidence, List<TimelineInput> timeline, List<EventInput> events,
-            List<StateInput> states, List<RuleInput> rules
+            List<RelationshipInput> relationships, List<StateInput> states, List<RuleInput> rules
     ) {
+        public SaveStoryDocument(
+                String title, String description, VersionInput version, List<CharacterInput> characters,
+                List<FactInput> facts, List<EvidenceInput> evidence, List<TimelineInput> timeline,
+                List<EventInput> events, List<StateInput> states, List<RuleInput> rules
+        ) {
+            this(title, description, version, characters, facts, evidence, timeline, events, List.of(), states, rules);
+        }
     }
 
     public record VersionDocument(
@@ -134,6 +141,26 @@ public final class CreatorDtos {
     public record EventKnowledgeInput(
             String characterKey, boolean concealed, String coverStory, Map<String, Object> revealCondition
     ) {
+    }
+
+    public record RelationshipDocument(
+            UUID id, String knowerCharacterKey, String knownCharacterKey,
+            boolean knows, String relationshipLabel, String viewOfCharacter,
+            List<String> relatedFactKeys, List<RelationshipEventDocument> relatedEvents
+    ) {
+    }
+
+    public record RelationshipInput(
+            String knowerCharacterKey, String knownCharacterKey,
+            boolean knows, String relationshipLabel, String viewOfCharacter,
+            List<String> relatedFactKeys, List<RelationshipEventInput> relatedEvents
+    ) {
+    }
+
+    public record RelationshipEventDocument(String eventKey, String interpretation) {
+    }
+
+    public record RelationshipEventInput(String eventKey, String interpretation) {
     }
 
     public record StateDocument(

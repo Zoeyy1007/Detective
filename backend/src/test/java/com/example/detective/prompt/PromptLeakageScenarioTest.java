@@ -15,16 +15,19 @@ import com.example.detective.model.Fact;
 import com.example.detective.model.GameSession;
 import com.example.detective.model.SessionEvidence;
 import com.example.detective.model.StoryVersion;
-import com.example.detective.model.TimelineEvent;
+import com.example.detective.model.StoryEvent;
 import com.example.detective.repository.CharacterFactRepository;
+import com.example.detective.repository.CharacterRelationshipRepository;
 import com.example.detective.repository.ConversationSummaryRepository;
 import com.example.detective.repository.EventCharacterKnowledgeRepository;
 import com.example.detective.repository.FactRepository;
 import com.example.detective.repository.MessageRepository;
+import com.example.detective.repository.RelationshipEventLinkRepository;
+import com.example.detective.repository.RelationshipFactLinkRepository;
 import com.example.detective.repository.SessionEvidenceRepository;
 import com.example.detective.repository.SessionEventRepository;
 import com.example.detective.repository.SessionFactRepository;
-import com.example.detective.repository.TimelineEventRepository;
+import com.example.detective.repository.StoryEventRepository;
 import com.example.detective.service.PresentedEvidenceService;
 import java.util.List;
 import java.util.Optional;
@@ -62,8 +65,11 @@ class PromptLeakageScenarioTest {
     @Test
     void assemblerAndRendererExcludeOtherCharacterKnowledgeAndLockedEvidence() {
         CharacterFactRepository characterFacts = mock(CharacterFactRepository.class);
+        CharacterRelationshipRepository relationships = mock(CharacterRelationshipRepository.class);
+        RelationshipEventLinkRepository relationshipEvents = mock(RelationshipEventLinkRepository.class);
+        RelationshipFactLinkRepository relationshipFacts = mock(RelationshipFactLinkRepository.class);
         FactRepository facts = mock(FactRepository.class);
-        TimelineEventRepository events = mock(TimelineEventRepository.class);
+        StoryEventRepository events = mock(StoryEventRepository.class);
         EventCharacterKnowledgeRepository eventKnowledge = mock(EventCharacterKnowledgeRepository.class);
         SessionEventRepository sessionEvents = mock(SessionEventRepository.class);
         SessionEvidenceRepository sessionEvidence = mock(SessionEvidenceRepository.class);
@@ -71,7 +77,8 @@ class PromptLeakageScenarioTest {
         MessageRepository messages = mock(MessageRepository.class);
         ConversationSummaryRepository summaries = mock(ConversationSummaryRepository.class);
         PromptContextAssembler assembler = new PromptContextAssembler(
-                characterFacts, facts, events, eventKnowledge, sessionEvents, sessionEvidence,
+                characterFacts, relationships, relationshipEvents, relationshipFacts, facts, events, eventKnowledge,
+                sessionEvents, sessionEvidence,
                 sessionFacts, messages, summaries, new LlmProperties()
         );
         UUID storyId = UUID.randomUUID();
@@ -104,8 +111,8 @@ class PromptLeakageScenarioTest {
         when(facts.findAllByStoryVersion_IdOrderBySortOrderAsc(storyId))
                 .thenReturn(List.of(publicFact, ownFact, otherFact));
 
-        TimelineEvent ownEvent = event("own-event", "AUTHORIZED_OWN_EVENT");
-        TimelineEvent otherEvent = event("other-event", "FORBIDDEN_OTHER_CHARACTER_EVENT");
+        StoryEvent ownEvent = event("own-event", "AUTHORIZED_OWN_EVENT");
+        StoryEvent otherEvent = event("other-event", "FORBIDDEN_OTHER_CHARACTER_EVENT");
         EventCharacterKnowledge ownEventKnowledge = mock(EventCharacterKnowledge.class);
         when(ownEventKnowledge.getEvent()).thenReturn(ownEvent);
         when(eventKnowledge.findAllByCharacter_Id(characterId)).thenReturn(List.of(ownEventKnowledge));
@@ -191,8 +198,8 @@ class PromptLeakageScenarioTest {
         return fact;
     }
 
-    private TimelineEvent event(String key, String text) {
-        TimelineEvent event = mock(TimelineEvent.class);
+    private StoryEvent event(String key, String text) {
+        StoryEvent event = mock(StoryEvent.class);
         when(event.getKey()).thenReturn(key);
         when(event.getTitle()).thenReturn(key);
         when(event.getDescription()).thenReturn(text);

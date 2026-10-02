@@ -26,7 +26,7 @@ import com.example.detective.repository.SessionEventRepository;
 import com.example.detective.repository.SessionEvidenceRepository;
 import com.example.detective.repository.SessionFactRepository;
 import com.example.detective.repository.StoryVersionRepository;
-import com.example.detective.repository.TimelineEventRepository;
+import com.example.detective.repository.StoryEventRepository;
 import com.example.detective.repository.UserRepository;
 import java.time.Instant;
 import java.util.List;
@@ -41,7 +41,7 @@ class GameSessionIdempotencyTest {
     private final CharacterRepository characters = mock(CharacterRepository.class);
     private final EvidenceRepository evidence = mock(EvidenceRepository.class);
     private final FactRepository facts = mock(FactRepository.class);
-    private final TimelineEventRepository timeline = mock(TimelineEventRepository.class);
+    private final StoryEventRepository timeline = mock(StoryEventRepository.class);
     private final SessionEvidenceRepository sessionEvidence = mock(SessionEvidenceRepository.class);
     private final SessionFactRepository sessionFacts = mock(SessionFactRepository.class);
     private final SessionEventRepository sessionEvents = mock(SessionEventRepository.class);

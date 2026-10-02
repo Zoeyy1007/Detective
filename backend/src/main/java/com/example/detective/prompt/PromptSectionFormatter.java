@@ -65,6 +65,28 @@ final class PromptSectionFormatter {
         }).reduce((left, right) -> left + "\n" + right).orElseThrow();
     }
 
+    static String relationships(List<AuthorizedPromptContext.RelationshipEntry> relationships) {
+        if (relationships.isEmpty()) return "";
+        return relationships.stream().map(relationship -> {
+            StringBuilder line = new StringBuilder("- ").append(relationship.knownCharacterName());
+            if (!relationship.relationshipLabel().isBlank()) {
+                line.append("; your relationship: ").append(relationship.relationshipLabel());
+            }
+            if (!relationship.viewOfCharacter().isBlank()) {
+                line.append("; your view: ").append(relationship.viewOfCharacter());
+            }
+            relationship.relatedFacts().forEach(fact -> {
+                line.append("\n  Related fact: ").append(fact.statement());
+                if (!fact.description().isBlank()) line.append(" — ").append(fact.description());
+            });
+            relationship.relatedEvents().forEach(event -> {
+                line.append("\n  Related event: ").append(event.eventTitle());
+                if (!event.interpretation().isBlank()) line.append("; your interpretation: ").append(event.interpretation());
+            });
+            return line.toString();
+        }).reduce((left, right) -> left + "\n" + right).orElseThrow();
+    }
+
     static String evidence(List<AuthorizedPromptContext.EvidenceEntry> evidence) {
         if (evidence.isEmpty()) return "No currently unlocked evidence is relevant to this turn.";
         return evidence.stream().map(PromptSectionFormatter::evidence)

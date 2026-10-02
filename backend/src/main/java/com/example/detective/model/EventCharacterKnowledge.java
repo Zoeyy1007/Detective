@@ -16,7 +16,7 @@ import org.hibernate.type.SqlTypes;
 public class EventCharacterKnowledge extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "event_id", nullable = false)
-    private TimelineEvent event;
+    private StoryEvent event;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "character_id", nullable = false)
@@ -36,13 +36,13 @@ public class EventCharacterKnowledge extends BaseEntity {
     }
 
     public EventCharacterKnowledge(
-            TimelineEvent event, DetectiveCharacter character, boolean concealed, String coverStory
+            StoryEvent event, DetectiveCharacter character, boolean concealed, String coverStory
     ) {
         this(event, character, concealed, coverStory, Map.of());
     }
 
     public EventCharacterKnowledge(
-            TimelineEvent event, DetectiveCharacter character, boolean concealed, String coverStory,
+            StoryEvent event, DetectiveCharacter character, boolean concealed, String coverStory,
             Map<String, Object> revealCondition
     ) {
         this.event = event;
@@ -54,7 +54,7 @@ public class EventCharacterKnowledge extends BaseEntity {
                 : new LinkedHashMap<>(revealCondition);
     }
 
-    public TimelineEvent getEvent() { return event; }
+    public StoryEvent getEvent() { return event; }
     public DetectiveCharacter getCharacter() { return character; }
     public boolean isConcealed() { return concealed; }
     public String getCoverStory() { return coverStory; }

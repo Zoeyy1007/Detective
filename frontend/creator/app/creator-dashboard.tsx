@@ -10,10 +10,12 @@ import { VisualTimeline } from './visual-timeline';
 import { GameStateEditor } from './game-state-editor';
 import { EventKnowledgeEditor } from './event-knowledge-editor';
 import { RevealConditionEditor } from './reveal-condition-editor';
+import { RelationshipMatrix } from './relationship-matrix';
 
-type Tab = 'story' | 'characters' | 'facts' | 'evidence' | 'timeline' | 'events' | 'state';
+type Tab = 'story' | 'characters' | 'relationships' | 'facts' | 'evidence' | 'timeline' | 'events' | 'state';
 const tabs: Array<{ id: Tab; label: string; icon: string }> = [
   { id: 'story', label: 'Story', icon: '⌂' }, { id: 'characters', label: 'Characters', icon: '◎' },
+  { id: 'relationships', label: 'Relationships', icon: '↔' },
   { id: 'facts', label: 'Facts', icon: '◆' }, { id: 'evidence', label: 'Evidence', icon: '▣' },
   { id: 'timeline', label: 'Timeline', icon: '↦' }, { id: 'events', label: 'Events', icon: '◷' },
   { id: 'state', label: 'Game state', icon: '⌘' },
@@ -77,9 +79,17 @@ export function CreatorDashboard({ user, onLogout }: { user: AuthUser; onLogout:
     } : current);
   }
   function removeItem(collection: 'characters' | 'facts' | 'evidence' | 'timeline' | 'events' | 'rules', index: number) {
-    setDocument((current) => current ? {
-      ...current, [collection]: current[collection].filter((_, itemIndex) => itemIndex !== index),
-    } : current);
+    setDocument((current) => {
+      if (!current) return current;
+      const removedCharacterKey = collection === 'characters' ? current.characters[index]?.key : null;
+      return {
+        ...current, [collection]: current[collection].filter((_, itemIndex) => itemIndex !== index),
+        relationships: removedCharacterKey
+          ? current.relationships.filter((relationship) => relationship.knowerCharacterKey !== removedCharacterKey
+              && relationship.knownCharacterKey !== removedCharacterKey)
+          : current.relationships,
+      };
+    });
   }
 
   async function save() {
@@ -122,6 +132,7 @@ export function CreatorDashboard({ user, onLogout }: { user: AuthUser; onLogout:
   const counts = useMemo(() => document ? {
     characters: document.characters.length, facts: document.facts.length, evidence: document.evidence.length,
     timeline: document.timeline.length, events: document.events.length,
+    relationships: document.relationships.length,
     state: document.states.length, rules: document.rules.length,
   } : null, [document]);
   const draft = document?.version.status === 'DRAFT';
@@ -160,6 +171,7 @@ export function CreatorDashboard({ user, onLogout }: { user: AuthUser; onLogout:
         <div className="content-grid"><section className="editor-panel">
           {!document.owned && <div className="read-only-banner">This sample belongs to the system testing user and is available as a read-only reference.</div>}
           {document.owned && !draft && <div className="read-only-banner">This is a published snapshot. Create a draft version before editing.</div>}
+          {tab === 'relationships' && <RelationshipMatrix characters={document.characters} relationships={document.relationships} facts={document.facts} events={[...document.events, ...document.timeline]} readOnly={!document.owned || !draft || busy} onChange={(relationships) => update({ relationships })} />}
           <fieldset disabled={!document.owned || !draft || busy}>
             {tab === 'story' && <StoryEditor document={document} update={update} updateVersion={updateVersion} />}
             {tab === 'characters' && <CharactersEditor items={document.characters} facts={document.facts} evidence={document.evidence} update={(i, p) => updateItem('characters', i, p)} remove={(i) => removeItem('characters', i)} add={() => update({ characters: [...document.characters, freshCharacter(document.characters.length)] })} />}
@@ -327,6 +339,8 @@ function omittedDraftContent(before: StoryDocument, after: StoryDocument) {
     ['evidence', before.evidence, after.evidence],
     ['timeline entries', before.timeline, after.timeline],
     ['events', before.events, after.events],
+    ['relationships', before.relationships.map((item) => ({ key: `${item.knowerCharacterKey}\u0000${item.knownCharacterKey}` })),
+      after.relationships?.map((item) => ({ key: `${item.knowerCharacterKey}\u0000${item.knownCharacterKey}` }))],
     ['game states', before.states, after.states],
     ['rules', before.rules, after.rules],
   ];

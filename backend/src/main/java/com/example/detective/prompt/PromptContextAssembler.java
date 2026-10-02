@@ -3,6 +3,7 @@ package com.example.detective.prompt;
 import com.example.detective.config.LlmProperties;
 import com.example.detective.llm.LlmMessage;
 import com.example.detective.model.CharacterFact;
+import com.example.detective.model.CharacterRelationship;
 import com.example.detective.model.Conversation;
 import com.example.detective.model.ConversationSummary;
 import com.example.detective.model.DetectiveCharacter;
@@ -12,16 +13,19 @@ import com.example.detective.model.Fact;
 import com.example.detective.model.GameSession;
 import com.example.detective.model.Message;
 import com.example.detective.model.SessionEvent;
-import com.example.detective.model.TimelineEvent;
+import com.example.detective.model.StoryEvent;
 import com.example.detective.repository.CharacterFactRepository;
+import com.example.detective.repository.CharacterRelationshipRepository;
 import com.example.detective.repository.ConversationSummaryRepository;
 import com.example.detective.repository.EventCharacterKnowledgeRepository;
 import com.example.detective.repository.FactRepository;
 import com.example.detective.repository.MessageRepository;
+import com.example.detective.repository.RelationshipEventLinkRepository;
+import com.example.detective.repository.RelationshipFactLinkRepository;
 import com.example.detective.repository.SessionEvidenceRepository;
 import com.example.detective.repository.SessionEventRepository;
 import com.example.detective.repository.SessionFactRepository;
-import com.example.detective.repository.TimelineEventRepository;
+import com.example.detective.repository.StoryEventRepository;
 import com.example.detective.service.PresentedEvidenceService;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -37,8 +41,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class PromptContextAssembler {
     private final CharacterFactRepository characterFactRepository;
+    private final CharacterRelationshipRepository relationshipRepository;
+    private final RelationshipEventLinkRepository relationshipEventRepository;
+    private final RelationshipFactLinkRepository relationshipFactRepository;
     private final FactRepository factRepository;
-    private final TimelineEventRepository timelineEventRepository;
+    private final StoryEventRepository timelineEventRepository;
     private final EventCharacterKnowledgeRepository eventKnowledgeRepository;
     private final SessionEventRepository sessionEventRepository;
     private final SessionEvidenceRepository sessionEvidenceRepository;
@@ -49,8 +56,11 @@ public class PromptContextAssembler {
 
     public PromptContextAssembler(
             CharacterFactRepository characterFactRepository,
+            CharacterRelationshipRepository relationshipRepository,
+            RelationshipEventLinkRepository relationshipEventRepository,
+            RelationshipFactLinkRepository relationshipFactRepository,
             FactRepository factRepository,
-            TimelineEventRepository timelineEventRepository,
+            StoryEventRepository timelineEventRepository,
             EventCharacterKnowledgeRepository eventKnowledgeRepository,
             SessionEventRepository sessionEventRepository,
             SessionEvidenceRepository sessionEvidenceRepository,
@@ -60,6 +70,9 @@ public class PromptContextAssembler {
             LlmProperties properties
     ) {
         this.characterFactRepository = characterFactRepository;
+        this.relationshipRepository = relationshipRepository;
+        this.relationshipEventRepository = relationshipEventRepository;
+        this.relationshipFactRepository = relationshipFactRepository;
         this.factRepository = factRepository;
         this.timelineEventRepository = timelineEventRepository;
         this.eventKnowledgeRepository = eventKnowledgeRepository;
@@ -112,6 +125,7 @@ public class PromptContextAssembler {
             return new AuthorizedPromptContext.CharacterContext(
                     session.getStoryVersion().getGameInstructionsMarkdown(),
                     worldContext, session.getStoryVersion().getInitialPublicFactsMarkdown(), persona, facts, events,
+                    authorizedRelationships(session, character, facts, events),
                     evidenceEntry(character.getPriorStatementEvidence()), currentEvidence, previousEvidence,
                     memory, recent
             );
@@ -129,6 +143,44 @@ public class PromptContextAssembler {
                 interviewExcerpts,
                 memory,
                 recent
+        );
+    }
+
+    private List<AuthorizedPromptContext.RelationshipEntry> authorizedRelationships(
+            GameSession session, DetectiveCharacter character, List<AuthorizedPromptContext.FactEntry> facts,
+            List<AuthorizedPromptContext.EventEntry> events
+    ) {
+        Map<String, AuthorizedPromptContext.FactEntry> revealableFacts = facts.stream()
+                .filter(AuthorizedPromptContext.FactEntry::mayReveal)
+                .collect(java.util.stream.Collectors.toMap(AuthorizedPromptContext.FactEntry::key,
+                        java.util.function.Function.identity()));
+        Map<String, AuthorizedPromptContext.EventEntry> authorizedEvents = events.stream()
+                .filter(event -> !event.concealed())
+                .collect(java.util.stream.Collectors.toMap(AuthorizedPromptContext.EventEntry::key,
+                        java.util.function.Function.identity()));
+        return relationshipRepository.findAllByStoryVersion_IdAndKnower_Id(
+                session.getStoryVersion().getId(), character.getId()
+        ).stream().filter(CharacterRelationship::isKnows)
+                .sorted(Comparator.comparing(item -> item.getKnownCharacter().getName()))
+                .map(item -> relationshipEntry(item, revealableFacts, authorizedEvents)).toList();
+    }
+
+    private AuthorizedPromptContext.RelationshipEntry relationshipEntry(
+            CharacterRelationship relationship,
+            Map<String, AuthorizedPromptContext.FactEntry> revealableFacts,
+            Map<String, AuthorizedPromptContext.EventEntry> authorizedEvents
+    ) {
+        return new AuthorizedPromptContext.RelationshipEntry(
+                relationship.getKnownCharacter().getName(), relationship.getRelationshipLabel(),
+                relationship.getViewOfCharacter(),
+                relationshipFactRepository.findAllByRelationship_Id(relationship.getId()).stream()
+                        .map(link -> revealableFacts.get(link.getFact().getKey()))
+                        .filter(java.util.Objects::nonNull).toList(),
+                relationshipEventRepository.findAllByRelationship_Id(relationship.getId()).stream()
+                        .filter(link -> authorizedEvents.containsKey(link.getEvent().getKey()))
+                        .map(link -> new AuthorizedPromptContext.RelationshipEventEntry(
+                                authorizedEvents.get(link.getEvent().getKey()).title(), link.getInterpretation()
+                        )).toList()
         );
     }
 
@@ -189,13 +241,13 @@ public class PromptContextAssembler {
         Set<String> discoveredEventKeys = mode == DialogueMode.CASE_ASSISTANT
                 ? discoveredEventKeys(session)
                 : Set.of();
-        List<TimelineEvent> events = new ArrayList<>(
+        List<StoryEvent> events = new ArrayList<>(
                 timelineEventRepository.findAllByStoryVersion_Id(session.getStoryVersion().getId())
         );
-        events.sort(Comparator.comparingInt(TimelineEvent::getSortOrder));
+        events.sort(Comparator.comparingInt(StoryEvent::getSortOrder));
 
         List<AuthorizedPromptContext.EventEntry> result = new ArrayList<>();
-        for (TimelineEvent event : events) {
+        for (StoryEvent event : events) {
             EventCharacterKnowledge knowledge = personalKnowledge.get(event.getKey());
             boolean discovered = discoveredEventKeys.contains(event.getKey().toLowerCase(Locale.ROOT));
             if (!event.isPubliclyKnown() && knowledge == null && !discovered) continue;
@@ -204,10 +256,11 @@ public class PromptContextAssembler {
                     : knowledge != null
                     ? AuthorizedPromptContext.EventScope.PERSONAL
                     : AuthorizedPromptContext.EventScope.DISCOVERED;
+            boolean concealed = knowledge != null && knowledge.isConcealed()
+                    && !revealableEventKeys.contains(event.getKey());
             result.add(new AuthorizedPromptContext.EventEntry(
-                    event.getKey(), eventDisplayTime(event), event.getTitle(), event.getDescription(), scope,
-                    knowledge != null && knowledge.isConcealed()
-                            && !revealableEventKeys.contains(event.getKey()),
+                    event.getKey(), eventDisplayTime(event), concealed ? "Concealed event" : event.getTitle(),
+                    concealed ? "" : event.getDescription(), scope, concealed,
                     knowledge == null ? "" : knowledge.getCoverStory()
             ));
         }
@@ -225,7 +278,7 @@ public class PromptContextAssembler {
         return keys;
     }
 
-    private String eventDisplayTime(TimelineEvent event) {
+    private String eventDisplayTime(StoryEvent event) {
         if ("HISTORICAL".equals(event.getEventKind())) {
             return String.valueOf(event.getEventDate())
                     + (event.getEventTime() == null ? "" : " " + event.getEventTime());

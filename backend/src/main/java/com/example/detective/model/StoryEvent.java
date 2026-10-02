@@ -17,7 +17,7 @@ import java.util.Set;
 
 @Entity
 @Table(name = "events")
-public class TimelineEvent extends BaseEntity {
+public class StoryEvent extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "story_version_id", nullable = false)
     private StoryVersion storyVersion;
@@ -70,10 +70,10 @@ public class TimelineEvent extends BaseEntity {
     @Column(name = "event_time")
     private LocalTime eventTime;
 
-    protected TimelineEvent() {
+    protected StoryEvent() {
     }
 
-    public TimelineEvent(
+    public StoryEvent(
             StoryVersion storyVersion, Collection<DetectiveCharacter> characters, Location location,
             String key, String title, String description, String locationLabel,
             Instant occurredAt, Instant endAt, String displayTime, int sortOrder,

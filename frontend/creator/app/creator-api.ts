@@ -40,6 +40,14 @@ export type RevealCondition = Record<string, unknown>;
 export type EventKnowledgeDocument = {
   characterKey: string; concealed: boolean; coverStory: string | null; revealCondition: RevealCondition;
 };
+export type RelationshipEventDocument = { eventKey: string; interpretation: string | null };
+export type RelationshipDocument = {
+  id?: string; knowerCharacterKey: string; knownCharacterKey: string;
+  knows: boolean;
+  relationshipLabel: string | null; viewOfCharacter: string | null;
+  relatedFactKeys: string[];
+  relatedEvents: RelationshipEventDocument[];
+};
 export type StateDocument = {
   id?: string; key: string; stateNumber: number; parentKey: string | null;
   eventKey: string | null; childOrder: number; willUnlockEvidenceKeys: string[];
@@ -56,7 +64,7 @@ export type StoryDocument = {
   id: string; title: string; description: string; sample: boolean; owned: boolean;
   version: VersionDocument; characters: CharacterDocument[]; facts: FactDocument[];
   evidence: EvidenceDocument[]; timeline: TimelineDocument[]; events: EventDocument[];
-  states: StateDocument[]; rules: RuleDocument[];
+  relationships: RelationshipDocument[]; states: StateDocument[]; rules: RuleDocument[];
 };
 
 const baseUrl = (process.env.NEXT_PUBLIC_BACKEND_API_URL || 'http://localhost:8080').replace(/\/+$/, '');
@@ -144,7 +152,7 @@ export const creatorApi = {
     body: JSON.stringify({
       title: story.title, description: story.description, version: story.version, characters: story.characters,
       facts: story.facts, evidence: story.evidence, timeline: story.timeline, events: story.events,
-      states: story.states, rules: story.rules,
+      relationships: story.relationships, states: story.states, rules: story.rules,
     }),
   }),
   draft: (id: string) => request<StoryDocument>(`/api/creator/stories/${id}/drafts`, { method: 'POST' }),

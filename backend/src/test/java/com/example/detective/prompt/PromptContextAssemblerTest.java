@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import com.example.detective.config.LlmProperties;
 import com.example.detective.model.CharacterFact;
+import com.example.detective.model.CharacterRelationship;
 import com.example.detective.model.Conversation;
 import com.example.detective.model.DetectiveCharacter;
 import com.example.detective.model.Evidence;
@@ -15,21 +16,26 @@ import com.example.detective.model.EventCharacterKnowledge;
 import com.example.detective.model.Fact;
 import com.example.detective.model.GameSession;
 import com.example.detective.model.Message;
+import com.example.detective.model.RelationshipEventLink;
+import com.example.detective.model.RelationshipFactLink;
 import com.example.detective.model.ConversationSummary;
 import com.example.detective.model.SessionEvent;
 import com.example.detective.model.SessionEvidence;
 import com.example.detective.model.SessionFact;
 import com.example.detective.model.StoryVersion;
-import com.example.detective.model.TimelineEvent;
+import com.example.detective.model.StoryEvent;
 import com.example.detective.repository.CharacterFactRepository;
+import com.example.detective.repository.CharacterRelationshipRepository;
 import com.example.detective.repository.ConversationSummaryRepository;
 import com.example.detective.repository.EventCharacterKnowledgeRepository;
 import com.example.detective.repository.FactRepository;
 import com.example.detective.repository.MessageRepository;
+import com.example.detective.repository.RelationshipEventLinkRepository;
+import com.example.detective.repository.RelationshipFactLinkRepository;
 import com.example.detective.repository.SessionEvidenceRepository;
 import com.example.detective.repository.SessionEventRepository;
 import com.example.detective.repository.SessionFactRepository;
-import com.example.detective.repository.TimelineEventRepository;
+import com.example.detective.repository.StoryEventRepository;
 import com.example.detective.service.PresentedEvidenceService;
 import java.util.List;
 import java.util.Map;
@@ -41,8 +47,11 @@ import org.junit.jupiter.api.Test;
 
 class PromptContextAssemblerTest {
     private final CharacterFactRepository characterFacts = mock(CharacterFactRepository.class);
+    private final CharacterRelationshipRepository relationships = mock(CharacterRelationshipRepository.class);
+    private final RelationshipEventLinkRepository relationshipEvents = mock(RelationshipEventLinkRepository.class);
+    private final RelationshipFactLinkRepository relationshipFacts = mock(RelationshipFactLinkRepository.class);
     private final FactRepository facts = mock(FactRepository.class);
-    private final TimelineEventRepository events = mock(TimelineEventRepository.class);
+    private final StoryEventRepository events = mock(StoryEventRepository.class);
     private final EventCharacterKnowledgeRepository eventKnowledge = mock(EventCharacterKnowledgeRepository.class);
     private final SessionEventRepository sessionEvents = mock(SessionEventRepository.class);
     private final SessionEvidenceRepository sessionEvidence = mock(SessionEvidenceRepository.class);
@@ -55,7 +64,8 @@ class PromptContextAssemblerTest {
     @BeforeEach
     void setUp() {
         assembler = new PromptContextAssembler(
-                characterFacts, facts, events, eventKnowledge, sessionEvents, sessionEvidence,
+                characterFacts, relationships, relationshipEvents, relationshipFacts, facts, events, eventKnowledge,
+                sessionEvents, sessionEvidence,
                 sessionFacts, messages, summaries, new LlmProperties()
         );
     }
@@ -72,9 +82,9 @@ class PromptContextAssemblerTest {
         SessionFact discoveredFact = mock(SessionFact.class);
         when(discoveredFact.getFact()).thenReturn(assistantFact);
 
-        TimelineEvent publicEvent = event("public-event", true, 1);
-        TimelineEvent personalEvent = event("personal-event", false, 2);
-        TimelineEvent detectiveEvent = event("detective-event", false, 3);
+        StoryEvent publicEvent = event("public-event", true, 1);
+        StoryEvent personalEvent = event("personal-event", false, 2);
+        StoryEvent detectiveEvent = event("detective-event", false, 3);
         EventCharacterKnowledge personalLink = mock(EventCharacterKnowledge.class);
         when(personalLink.getEvent()).thenReturn(personalEvent);
         when(personalLink.isConcealed()).thenReturn(true);
@@ -134,9 +144,9 @@ class PromptContextAssemblerTest {
         SessionFact discoveredFactLink = mock(SessionFact.class);
         when(discoveredFactLink.getFact()).thenReturn(discoveredFact);
 
-        TimelineEvent publicEvent = event("public-event", true, 1);
-        TimelineEvent lockedEvent = event("locked-event", false, 2);
-        TimelineEvent discoveredEvent = event("discovered-event", false, 3);
+        StoryEvent publicEvent = event("public-event", true, 1);
+        StoryEvent lockedEvent = event("locked-event", false, 2);
+        StoryEvent discoveredEvent = event("discovered-event", false, 3);
         SessionEvent discovery = mock(SessionEvent.class);
         when(discovery.getType()).thenReturn("TIMELINE_EVENT_DISCOVERED");
         when(discovery.getPayload()).thenReturn(Map.of("eventId", "discovered-event"));
@@ -187,7 +197,7 @@ class PromptContextAssemblerTest {
         when(knowledge.getFact()).thenReturn(conditionalFact);
         Evidence presented = evidence("presented-record", "PRESENTED CONTENT");
         Evidence previouslyPresented = evidence("earlier-record", "EARLIER CONTENT");
-        TimelineEvent conditionalEvent = event("conditional-event", false, 1);
+        StoryEvent conditionalEvent = event("conditional-event", false, 1);
         EventCharacterKnowledge eventLink = mock(EventCharacterKnowledge.class);
         when(eventLink.getEvent()).thenReturn(conditionalEvent);
         when(eventLink.isConcealed()).thenReturn(true);
@@ -215,6 +225,138 @@ class PromptContextAssemblerTest {
         assertThat(context.events()).singleElement()
                 .extracting(AuthorizedPromptContext.EventEntry::concealed)
                 .isEqualTo(false);
+    }
+
+    @Test
+    void relationshipPromptContainsOnlyTheIntervieweesPerspectiveAndAuthorizedEvents() {
+        Fixture adrian = fixture("adrian", "WITNESS");
+        DetectiveCharacter vivienne = mock(DetectiveCharacter.class);
+        when(vivienne.getName()).thenReturn("Vivienne");
+        StoryEvent sharedEvent = event("prize", true, 1);
+        StoryEvent privateEvent = event("private", false, 2);
+        when(events.findAllByStoryVersion_Id(adrian.storyId)).thenReturn(List.of(sharedEvent, privateEvent));
+
+        CharacterRelationship adrianView = mock(CharacterRelationship.class);
+        when(adrianView.getId()).thenReturn(UUID.randomUUID());
+        when(adrianView.getKnownCharacter()).thenReturn(vivienne);
+        when(adrianView.isKnows()).thenReturn(true);
+        when(adrianView.getRelationshipLabel()).thenReturn("Vivienne's teammate");
+        when(adrianView.getViewOfCharacter()).thenReturn("I think Vivienne is selfish.");
+        when(relationships.findAllByStoryVersion_IdAndKnower_Id(adrian.storyId, adrian.characterId))
+                .thenReturn(List.of(adrianView));
+
+        RelationshipEventLink sharedLink = mock(RelationshipEventLink.class);
+        when(sharedLink.getEvent()).thenReturn(sharedEvent);
+        when(sharedLink.getInterpretation()).thenReturn("She kept the prize.");
+        RelationshipEventLink privateLink = mock(RelationshipEventLink.class);
+        when(privateLink.getEvent()).thenReturn(privateEvent);
+        when(privateLink.getInterpretation()).thenReturn("FORBIDDEN_EVENT_INTERPRETATION");
+        when(relationshipEvents.findAllByRelationship_Id(adrianView.getId()))
+                .thenReturn(List.of(sharedLink, privateLink));
+
+        AuthorizedPromptContext.CharacterContext context = (AuthorizedPromptContext.CharacterContext) assembler.assemble(
+                adrian.session, adrian.character, adrian.conversation, List.of(), List.of(),
+                presentation(null, List.of()), decision(Set.of())
+        );
+        String prompt = new CharacterPromptRenderer().render("", "", context).instructions();
+        assertThat(prompt).contains("Vivienne's teammate", "I think Vivienne is selfish.", "She kept the prize.");
+        assertThat(prompt).doesNotContain("FORBIDDEN_EVENT_INTERPRETATION");
+
+        Fixture other = fixture("vivienne", "WITNESS");
+        when(other.session.getStoryVersion().getId()).thenReturn(adrian.storyId);
+        AuthorizedPromptContext.CharacterContext otherContext =
+                (AuthorizedPromptContext.CharacterContext) assembler.assemble(
+                        other.session, other.character, other.conversation, List.of(), List.of(),
+                        presentation(null, List.of()), decision(Set.of())
+                );
+        String otherPrompt = new CharacterPromptRenderer().render("", "", otherContext).instructions();
+        assertThat(otherPrompt).doesNotContain("Vivienne's teammate", "I think Vivienne is selfish.");
+    }
+
+    @Test
+    void hidesUnknownRelationshipsAndConcealedEventDetailsUntilReveal() {
+        Fixture adrian = fixture("adrian", "WITNESS");
+        DetectiveCharacter vivienne = mock(DetectiveCharacter.class);
+        when(vivienne.getName()).thenReturn("Vivienne");
+
+        CharacterRelationship unknown = mock(CharacterRelationship.class);
+        when(unknown.getKnownCharacter()).thenReturn(vivienne);
+        when(unknown.getRelationshipLabel()).thenReturn("secret lover");
+
+        StoryEvent secretEvent = event("secret-meeting", false, 1);
+        when(secretEvent.getTitle()).thenReturn("Secret lover rendezvous");
+        when(secretEvent.getDescription()).thenReturn("They met as secret lovers.");
+        when(events.findAllByStoryVersion_Id(adrian.storyId)).thenReturn(List.of(secretEvent));
+        EventCharacterKnowledge concealedKnowledge = mock(EventCharacterKnowledge.class);
+        when(concealedKnowledge.getEvent()).thenReturn(secretEvent);
+        when(concealedKnowledge.isConcealed()).thenReturn(true);
+        when(concealedKnowledge.getCoverStory()).thenReturn("Worked late at the office.");
+        when(eventKnowledge.findAllByCharacter_Id(adrian.characterId)).thenReturn(List.of(concealedKnowledge));
+
+        CharacterRelationship known = mock(CharacterRelationship.class);
+        when(known.getId()).thenReturn(UUID.randomUUID());
+        when(known.getKnownCharacter()).thenReturn(vivienne);
+        when(known.isKnows()).thenReturn(true);
+        when(known.getRelationshipLabel()).thenReturn("Former colleagues");
+        RelationshipEventLink link = mock(RelationshipEventLink.class);
+        when(link.getEvent()).thenReturn(secretEvent);
+        when(link.getInterpretation()).thenReturn("My secret lover was waiting.");
+        when(relationshipEvents.findAllByRelationship_Id(known.getId())).thenReturn(List.of(link));
+        when(relationships.findAllByStoryVersion_IdAndKnower_Id(adrian.storyId, adrian.characterId))
+                .thenReturn(List.of(unknown, known));
+
+        AuthorizedPromptContext.CharacterContext concealed = (AuthorizedPromptContext.CharacterContext) assembler.assemble(
+                adrian.session, adrian.character, adrian.conversation, List.of(), List.of(),
+                presentation(null, List.of()), decision(Set.of(), Set.of())
+        );
+        String concealedPrompt = new CharacterPromptRenderer().render("", "", concealed).instructions();
+        assertThat(concealedPrompt).contains("Former colleagues", "Worked late at the office.");
+        assertThat(concealedPrompt).doesNotContainIgnoringCase("secret lover");
+
+        AuthorizedPromptContext.CharacterContext revealed = (AuthorizedPromptContext.CharacterContext) assembler.assemble(
+                adrian.session, adrian.character, adrian.conversation, List.of(), List.of(),
+                presentation(null, List.of()), decision(Set.of(), Set.of("secret-meeting"))
+        );
+        String revealedPrompt = new CharacterPromptRenderer().render("", "", revealed).instructions();
+        assertThat(revealedPrompt).contains("Secret lover rendezvous", "My secret lover was waiting.");
+    }
+
+    @Test
+    void addsLinkedPrivateFactToRelationshipOnlyAfterItsExistingRevealRulePasses() {
+        Fixture adrian = fixture("adrian", "WITNESS");
+        DetectiveCharacter vivienne = mock(DetectiveCharacter.class);
+        when(vivienne.getName()).thenReturn("Vivienne");
+        Fact secret = fact("secret-lover", true, Set.of(adrian.character));
+        when(secret.getStatement()).thenReturn("Vivienne is Adrian's secret lover.");
+        CharacterFact knowledge = mock(CharacterFact.class);
+        when(knowledge.getFact()).thenReturn(secret);
+        when(characterFacts.findAllByCharacter_Id(adrian.characterId)).thenReturn(List.of(knowledge));
+
+        CharacterRelationship relationship = mock(CharacterRelationship.class);
+        when(relationship.getId()).thenReturn(UUID.randomUUID());
+        when(relationship.getKnownCharacter()).thenReturn(vivienne);
+        when(relationship.isKnows()).thenReturn(true);
+        when(relationship.getRelationshipLabel()).thenReturn("Old friend");
+        when(relationships.findAllByStoryVersion_IdAndKnower_Id(adrian.storyId, adrian.characterId))
+                .thenReturn(List.of(relationship));
+        RelationshipFactLink factLink = mock(RelationshipFactLink.class);
+        when(factLink.getFact()).thenReturn(secret);
+        when(relationshipFacts.findAllByRelationship_Id(relationship.getId())).thenReturn(List.of(factLink));
+
+        AuthorizedPromptContext.CharacterContext concealed = (AuthorizedPromptContext.CharacterContext) assembler.assemble(
+                adrian.session, adrian.character, adrian.conversation, List.of(), List.of(),
+                presentation(null, List.of()), decision(Set.of())
+        );
+        assertThat(PromptSectionFormatter.relationships(concealed.relationships()))
+                .contains("Old friend")
+                .doesNotContain("secret lover");
+
+        AuthorizedPromptContext.CharacterContext revealed = (AuthorizedPromptContext.CharacterContext) assembler.assemble(
+                adrian.session, adrian.character, adrian.conversation, List.of(), List.of(),
+                presentation(null, List.of()), decision(Set.of("secret-lover"))
+        );
+        assertThat(PromptSectionFormatter.relationships(revealed.relationships()))
+                .contains("Old friend", "secret lover");
     }
 
     @Test
@@ -283,8 +425,8 @@ class PromptContextAssemblerTest {
         return fact;
     }
 
-    private TimelineEvent event(String key, boolean publiclyKnown, int sortOrder) {
-        TimelineEvent event = mock(TimelineEvent.class);
+    private StoryEvent event(String key, boolean publiclyKnown, int sortOrder) {
+        StoryEvent event = mock(StoryEvent.class);
         when(event.getKey()).thenReturn(key);
         when(event.getTitle()).thenReturn(key + " title");
         when(event.getDescription()).thenReturn(key + " description");

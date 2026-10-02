@@ -35,6 +35,7 @@ public sealed interface AuthorizedPromptContext
             Persona persona,
             List<FactEntry> facts,
             List<EventEntry> events,
+            List<RelationshipEntry> relationships,
             EvidenceEntry priorStatement,
             List<EvidenceEntry> presentedEvidence,
             List<EvidenceEntry> previouslyPresentedEvidence,
@@ -47,10 +48,22 @@ public sealed interface AuthorizedPromptContext
             initialPublicFacts = text(initialPublicFacts);
             facts = List.copyOf(facts);
             events = List.copyOf(events);
+            relationships = List.copyOf(relationships);
             presentedEvidence = List.copyOf(presentedEvidence);
             previouslyPresentedEvidence = List.copyOf(previouslyPresentedEvidence);
             conversationMemory = conversationMemory == null ? ConversationMemory.empty() : conversationMemory;
             recentMessages = List.copyOf(recentMessages);
+        }
+
+        public CharacterContext(
+                String storyInstructions, WorldContext worldContext, String initialPublicFacts,
+                Persona persona, List<FactEntry> facts, List<EventEntry> events,
+                EvidenceEntry priorStatement, List<EvidenceEntry> presentedEvidence,
+                List<EvidenceEntry> previouslyPresentedEvidence, ConversationMemory conversationMemory,
+                List<LlmMessage> recentMessages
+        ) {
+            this(storyInstructions, worldContext, initialPublicFacts, persona, facts, events, List.of(),
+                    priorStatement, presentedEvidence, previouslyPresentedEvidence, conversationMemory, recentMessages);
         }
 
         @Override
@@ -164,6 +177,26 @@ public sealed interface AuthorizedPromptContext
         PUBLIC,
         PERSONAL,
         DISCOVERED
+    }
+
+    record RelationshipEntry(
+            String knownCharacterName, String relationshipLabel, String viewOfCharacter,
+            List<FactEntry> relatedFacts, List<RelationshipEventEntry> relatedEvents
+    ) {
+        public RelationshipEntry {
+            knownCharacterName = text(knownCharacterName);
+            relationshipLabel = text(relationshipLabel);
+            viewOfCharacter = text(viewOfCharacter);
+            relatedFacts = List.copyOf(relatedFacts);
+            relatedEvents = List.copyOf(relatedEvents);
+        }
+    }
+
+    record RelationshipEventEntry(String eventTitle, String interpretation) {
+        public RelationshipEventEntry {
+            eventTitle = text(eventTitle);
+            interpretation = text(interpretation);
+        }
     }
 
     record EvidenceEntry(String key, String title, String description, String content) {
