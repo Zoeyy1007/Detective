@@ -12,6 +12,7 @@ import { EventKnowledgeEditor } from './event-knowledge-editor';
 import { RevealConditionEditor } from './reveal-condition-editor';
 import { RelationshipMatrix } from './relationship-matrix';
 import { nextEvidenceKey } from './evidence-key';
+import { characterDeletionImpact, removeCharacterFromDocument } from './character-deletion';
 
 type Tab = 'story' | 'characters' | 'relationships' | 'facts' | 'evidence' | 'timeline' | 'events' | 'state';
 const tabs: Array<{ id: Tab; label: string; icon: string }> = [
@@ -37,6 +38,7 @@ export function CreatorDashboard({ user, onLogout }: { user: AuthUser; onLogout:
   const [saveError, setSaveError] = useState('');
   const [showNew, setShowNew] = useState(false);
   const [newStory, setNewStory] = useState({ title: '' });
+  const [pendingCharacterKey, setPendingCharacterKey] = useState<string | null>(null);
 
   const refreshList = useCallback(async (preferred?: string) => {
     const list = await creatorApi.list();
@@ -79,17 +81,23 @@ export function CreatorDashboard({ user, onLogout }: { user: AuthUser; onLogout:
     } : current);
   }
   function removeItem(collection: 'characters' | 'facts' | 'evidence' | 'timeline' | 'events' | 'rules', index: number) {
+    if (collection === 'characters') {
+      const characterKey = document?.characters[index]?.key;
+      if (characterKey) setPendingCharacterKey(characterKey);
+      return;
+    }
     setDocument((current) => {
       if (!current) return current;
-      const removedCharacterKey = collection === 'characters' ? current.characters[index]?.key : null;
       return {
         ...current, [collection]: current[collection].filter((_, itemIndex) => itemIndex !== index),
-        relationships: removedCharacterKey
-          ? current.relationships.filter((relationship) => relationship.knowerCharacterKey !== removedCharacterKey
-              && relationship.knownCharacterKey !== removedCharacterKey)
-          : current.relationships,
       };
     });
+  }
+
+  function confirmCharacterRemoval() {
+    if (!pendingCharacterKey) return;
+    setDocument((current) => current ? removeCharacterFromDocument(current, pendingCharacterKey) : current);
+    setPendingCharacterKey(null);
   }
 
   async function save() {
@@ -136,6 +144,10 @@ export function CreatorDashboard({ user, onLogout }: { user: AuthUser; onLogout:
     state: document.states.length, rules: document.rules.length,
   } : null, [document]);
   const draft = document?.version.status === 'DRAFT';
+  const pendingCharacter = document?.characters.find((character) => character.key === pendingCharacterKey) || null;
+  const deletionImpact = document && pendingCharacterKey
+    ? characterDeletionImpact(document, pendingCharacterKey)
+    : null;
 
   return <main className={`creator-shell ${railHidden ? 'rail-hidden' : ''}`}>
     <aside className="project-rail" id="creator-story-rail">
@@ -185,7 +197,36 @@ export function CreatorDashboard({ user, onLogout }: { user: AuthUser; onLogout:
       </> : <div className="empty-state"><div>⌁</div><h2>No story selected</h2><p>Create a draft to begin building a playable case.</p></div>}
       <footer className="statusbar" role="status"><span className={busy ? 'spinner' : 'connection-dot'} />{status}</footer>
     </section>
+    {pendingCharacter && deletionImpact && <CharacterDeletionDialog
+      characterName={pendingCharacter.name || 'this character'}
+      impact={deletionImpact}
+      close={() => setPendingCharacterKey(null)}
+      confirm={confirmCharacterRemoval}
+    />}
   </main>;
+}
+
+function CharacterDeletionDialog({ characterName, impact, close, confirm }: {
+  characterName: string;
+  impact: ReturnType<typeof characterDeletionImpact>;
+  close: () => void;
+  confirm: () => void;
+}) {
+  return <div className="character-delete-overlay" role="presentation">
+    <section className="character-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="character-delete-title">
+      <header><div><p>CHARACTER DELETION CHECK</p><h2 id="character-delete-title">Remove {characterName}?</h2></div><button type="button" onClick={close} aria-label="Close character deletion check">×</button></header>
+      {impact.blocked ? <div className="character-delete-content">
+        <p className="character-delete-warning">The following historical events and evidence still contain information related to this person. Remove this character from those items before deleting the character.</p>
+        {impact.historicalEventNames.length > 0 && <div><h3>Historical events</h3><ul>{impact.historicalEventNames.map((name, index) => <li key={`${name}-${index}`}>{name}</li>)}</ul></div>}
+        {impact.evidenceNumbers.length > 0 && <div><h3>Evidence</h3><ul>{impact.evidenceNumbers.map((number) => <li key={number}>{number}</li>)}</ul></div>}
+        <p>Removing this character also removes them from their timeline entries.</p>
+      </div> : <div className="character-delete-content">
+        <p>Removing this character also removes them from their timeline entries.</p>
+        {impact.timelineEntryCount > 0 && <p className="character-delete-note">{impact.timelineEntryCount} timeline {impact.timelineEntryCount === 1 ? 'entry includes' : 'entries include'} this character. Shared entries will remain for the other characters.</p>}
+      </div>}
+      <footer><button type="button" onClick={close}>Cancel</button>{!impact.blocked && <button type="button" className="danger" onClick={confirm}>Remove character</button>}</footer>
+    </section>
+  </div>;
 }
 
 function StoryEditor({ document, update, updateVersion }: { document: StoryDocument; update: (p: Partial<StoryDocument>) => void; updateVersion: (p: Partial<StoryDocument['version']>) => void }) {
