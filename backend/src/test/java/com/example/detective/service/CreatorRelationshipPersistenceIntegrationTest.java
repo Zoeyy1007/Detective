@@ -82,7 +82,7 @@ class CreatorRelationshipPersistenceIntegrationTest extends PostgresIntegrationT
 
         var omitted = new SaveStoryDocument(
                 "Changed title", null, null, characters, List.of(), List.of(), List.of(), List.of(),
-                null, List.of(new StateInput("state-1", 1, null, null, 0, List.of())), List.of()
+                null, List.of(new StateInput("state-1", 1, null, null, null, null, 0, List.of())), List.of()
         );
         assertThatThrownBy(() -> creator.saveStory(owner.getId(), story.id(), omitted))
                 .isInstanceOf(InvalidCreatorDocumentException.class)
@@ -91,7 +91,7 @@ class CreatorRelationshipPersistenceIntegrationTest extends PostgresIntegrationT
         var nullRelationship = new SaveStoryDocument(
                 "Changed title", null, null, characters, List.of(), List.of(), List.of(), List.of(),
                 Arrays.asList((RelationshipInput) null),
-                List.of(new StateInput("state-1", 1, null, null, 0, List.of())), List.of()
+                List.of(new StateInput("state-1", 1, null, null, null, null, 0, List.of())), List.of()
         );
         assertThatThrownBy(() -> creator.saveStory(owner.getId(), story.id(), nullRelationship))
                 .isInstanceOf(InvalidCreatorDocumentException.class)
@@ -124,7 +124,8 @@ class CreatorRelationshipPersistenceIntegrationTest extends PostgresIntegrationT
         );
         var request = new SaveStoryDocument(
                 story.title(), null, null, List.of(adrian, vivienne), List.of(secret), List.of(), List.of(), List.of(),
-                List.of(relationship), List.of(new StateInput("state-1", 1, null, null, 0, List.of())), List.of()
+                List.of(relationship),
+                List.of(new StateInput("state-1", 1, null, null, null, null, 0, List.of())), List.of()
         );
 
         assertThat(creator.saveStory(owner.getId(), story.id(), request).relationships()).singleElement()
@@ -137,7 +138,7 @@ class CreatorRelationshipPersistenceIntegrationTest extends PostgresIntegrationT
         var invalid = new SaveStoryDocument(
                 story.title(), null, null, List.of(adrian, vivienne), List.of(secret), List.of(), List.of(), List.of(),
                 List.of(unknownFactRelationship),
-                List.of(new StateInput("state-1", 1, null, null, 0, List.of())), List.of()
+                List.of(new StateInput("state-1", 1, null, null, null, null, 0, List.of())), List.of()
         );
         assertThatThrownBy(() -> creator.saveStory(owner.getId(), story.id(), invalid))
                 .isInstanceOf(InvalidCreatorDocumentException.class)
@@ -160,6 +161,7 @@ class CreatorRelationshipPersistenceIntegrationTest extends PostgresIntegrationT
             List<RelationshipInput> relationships
     ) {
         return new SaveStoryDocument(title, null, null, characters, List.of(), List.of(), List.of(), events,
-                relationships, List.of(new StateInput("state-1", 1, null, null, 0, List.of())), List.of());
+                relationships,
+                List.of(new StateInput("state-1", 1, null, null, null, null, 0, List.of())), List.of());
     }
 }

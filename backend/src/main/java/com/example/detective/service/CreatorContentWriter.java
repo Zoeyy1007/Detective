@@ -276,6 +276,7 @@ public class CreatorContentWriter {
             if (!validator.text(input.parentKey()).isBlank()) {
                 gameStateTransitionRepository.save(new GameStateTransition(
                         version, statesByKey.get(input.parentKey()), state, eventsByKey.get(input.eventKey()),
+                        charactersByKey.get(input.askedCharacterKey()), validator.blankToNull(input.askedAboutKeyword()),
                         input.childOrder()
                 ));
             }

@@ -123,13 +123,16 @@ public class CreatorDocumentReader {
                 .findAllByStoryVersion_IdOrderByChildOrderAsc(version.getId()).stream()
                 .collect(Collectors.toMap(transition -> transition.getTargetState().getId(), Function.identity()));
         List<StateDocument> stateDocuments = storedStates.isEmpty()
-                ? List.of(new StateDocument(null, "state-1", 1, null, null, 0, List.of()))
+                ? List.of(new StateDocument(null, "state-1", 1, null, null, null, null, 0, List.of()))
                 : storedStates.stream().map(state -> {
                     GameStateTransition transition = incomingTransitions.get(state.getId());
                     return new StateDocument(
                             state.getId(), state.getKey(), state.getStateNumber(),
                             transition == null ? null : transition.getSourceState().getKey(),
-                            transition == null ? null : transition.getEvent().getKey(),
+                            transition == null || transition.getEvent() == null ? null : transition.getEvent().getKey(),
+                            transition == null || transition.getAskedCharacter() == null
+                                    ? null : transition.getAskedCharacter().getKey(),
+                            transition == null ? null : transition.getAskedAboutKeyword(),
                             transition == null ? 0 : transition.getChildOrder(),
                             state.getUnlockedEvidence().stream().map(Evidence::getKey).sorted().toList()
                     );
@@ -270,7 +273,8 @@ public class CreatorDocumentReader {
 
     StateInput toInput(StateDocument value) {
         return new StateInput(value.key(), value.stateNumber(), value.parentKey(), value.eventKey(),
-                value.childOrder(), value.willUnlockEvidenceKeys());
+                value.askedCharacterKey(), value.askedAboutKeyword(), value.childOrder(),
+                value.willUnlockEvidenceKeys());
     }
 
     RuleInput toInput(RuleDocument value) {

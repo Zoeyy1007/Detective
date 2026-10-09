@@ -1,7 +1,8 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import type { EventDocument, EvidenceDocument, StateDocument, TimelineDocument } from './creator-api';
+import type { CharacterDocument, EventDocument, EvidenceDocument, StateDocument, TimelineDocument } from './creator-api';
+import { canDeleteState, deleteLeafState } from './game-state-tree';
 
 const HORIZONTAL_GAP = 150;
 const VERTICAL_GAP = 145;
@@ -11,13 +12,14 @@ type Props = {
   states: StateDocument[];
   timeline: TimelineDocument[];
   events: EventDocument[];
+  characters: CharacterDocument[];
   evidence: EvidenceDocument[];
   onChange: (states: StateDocument[]) => void;
 };
 
 type PositionedState = StateDocument & { x: number; y: number; depth: number };
 
-export function GameStateEditor({ states, timeline, events, evidence, onChange }: Props) {
+export function GameStateEditor({ states, timeline, events, characters, evidence, onChange }: Props) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -41,12 +43,22 @@ export function GameStateEditor({ states, timeline, events, evidence, onChange }
       stateNumber,
       parentKey: parent.key,
       eventKey: null,
+      askedCharacterKey: null,
+      askedAboutKeyword: null,
       childOrder: children.length,
       willUnlockEvidenceKeys: [],
     };
     onChange([...states, child]);
     setSelectedKey(child.key);
-    setMessage(timeline.length || events.length ? '' : 'Add a timeline or historical event before choosing this state’s unlock condition.');
+    setMessage(timeline.length || events.length || characters.some((item) => item.dialogueAvailable !== false)
+      ? '' : 'Add an event or dialogue-enabled character before choosing this state’s unlock condition.');
+  }
+
+  function deleteSelectedLeaf() {
+    if (!selected || !canDeleteState(states, selected.key)) return;
+    onChange(deleteLeafState(states, selected.key));
+    setSelectedKey(null);
+    setMessage(`State ${selected.stateNumber} was deleted.`);
   }
 
   function beginPan(event: React.PointerEvent<HTMLDivElement>) {
@@ -81,21 +93,27 @@ export function GameStateEditor({ states, timeline, events, evidence, onChange }
 
   if (selected) {
     const beginning = !selected.parentKey;
+    const leaf = canDeleteState(states, selected.key);
+    const hasAskedCharacter = Boolean(selected.askedCharacterKey);
+    const hasAskedKeyword = Boolean(selected.askedAboutKeyword?.trim());
+    const incompleteAskedCondition = hasAskedCharacter !== hasAskedKeyword;
+    const missingCondition = !selected.eventKey && !hasAskedCharacter && !hasAskedKeyword;
     return <div className="state-detail-view">
       <button type="button" className="state-return" onClick={() => { setSelectedKey(null); setMessage(''); }}>← Return to tree</button>
       <div className="editor-heading state-detail-heading"><p className="eyebrow">Game state detail</p><h2>State {selected.stateNumber}</h2><p>State numbers are generated automatically and cannot be edited.</p></div>
       <div className="state-number-card"><span>State number</span><b>{selected.stateNumber}</b>{beginning && <small>Beginning state</small>}</div>
-      {beginning ? <div className="state-root-note"><b>Beginning state</b><p>The root is active when the game starts, so it has no incoming discovery condition.</p></div> : <label className="state-condition-field"><span>Unlock condition</span><div><b>Detective discovers:</b><select required value={selected.eventKey || ''} onChange={(event) => updateState(selected.key, { eventKey: event.target.value || null })}><option value="">Choose event</option>{timeline.length > 0 && <optgroup label="Timeline events">{timeline.map((item) => <option key={item.key} value={item.key}>{item.title || item.locationLabel || item.key}{item.displayTime ? ` · ${item.displayTime}` : ''}</option>)}</optgroup>}{events.length > 0 && <optgroup label="Earlier events">{events.map((item) => <option key={item.key} value={item.key}>{item.title || item.key} · {item.date}{item.time ? ` ${item.time}` : ''}</option>)}</optgroup>}</select></div></label>}
+      {beginning ? <div className="state-root-note"><b>Beginning state</b><p>The root is active when the game starts, so it has no incoming discovery condition.</p></div> : <div className="state-condition-field"><span>Unlock conditions · either condition unlocks this state</span><div><b>Detective discovers:</b><select value={selected.eventKey || ''} onChange={(event) => updateState(selected.key, { eventKey: event.target.value || null })}><option value="">No event condition</option>{timeline.length > 0 && <optgroup label="Timeline events">{timeline.map((item) => <option key={item.key} value={item.key}>{item.title || item.locationLabel || item.key}{item.displayTime ? ` · ${item.displayTime}` : ''}</option>)}</optgroup>}{events.length > 0 && <optgroup label="Earlier events">{events.map((item) => <option key={item.key} value={item.key}>{item.title || item.key} · {item.date}{item.time ? ` ${item.time}` : ''}</option>)}</optgroup>}</select></div><div><b>Character asked:</b><select value={selected.askedCharacterKey || ''} onChange={(event) => updateState(selected.key, { askedCharacterKey: event.target.value || null })}><option value="">No character condition</option>{characters.filter((item) => item.dialogueAvailable !== false).map((item) => <option key={item.key} value={item.key}>{item.name || item.key}</option>)}</select><input value={selected.askedAboutKeyword || ''} onChange={(event) => updateState(selected.key, { askedAboutKeyword: event.target.value || null })} placeholder="Keyword or phrase" aria-label="Asked about keyword" /></div>{(missingCondition || incompleteAskedCondition) && <p className="field-error">{incompleteAskedCondition ? 'Choose both a character and a keyword.' : 'Choose an event, a character and keyword, or both.'}</p>}</div>}
       <div className="participant-field state-evidence-field"><span>Will unlock</span><p>Select the evidence made available when the detective reaches this state.</p><div>{evidence.map((item, index) => {
         const active = selected.willUnlockEvidenceKeys.includes(item.key);
         return <label key={item.key} className={active ? 'selected' : ''}><input type="checkbox" checked={active} onChange={() => updateState(selected.key, { willUnlockEvidenceKeys: active ? selected.willUnlockEvidenceKeys.filter((key) => key !== item.key) : [...selected.willUnlockEvidenceKeys, item.key] })} /><b>{String(index + 1).padStart(2, '0')}</b><span>{item.title || item.key}</span></label>;
       })}</div>{!evidence.length && <em>Add evidence before configuring unlocks.</em>}</div>
+      {!beginning && <div className="state-delete"><button type="button" disabled={!leaf} onClick={deleteSelectedLeaf}>Delete leaf state</button>{!leaf && <p>Only leaf states can be deleted. Delete its children first.</p>}</div>}
       {message && <p className="state-editor-message" role="status">{message}</p>}
     </div>;
   }
 
   return <div className="game-state-editor">
-    <div className="editor-heading"><p className="eyebrow">Game model</p><h2>Game state tree</h2><p>Click a numbered state to edit it. Use the control beneath a node to create up to ten child states.</p></div>
+    <div className="editor-heading"><p className="eyebrow">Game model</p><h2>Game state tree</h2><p>Click a numbered state to edit it. Use the control beneath a node to create up to ten child states. Leaf states can be deleted from their detail view.</p></div>
     <div className="state-tree-legend"><span><i className="root" /> Beginning state</span><span><i /> Conditional state</span><b>DRAG</b> empty space to pan</div>
     <div ref={viewportRef} className="state-tree-viewport" onPointerDown={beginPan} onPointerMove={pan} onPointerUp={endPan} onPointerCancel={endPan}>
       <div className="state-tree-canvas" style={{ width: layout.width, height: layout.height }}>

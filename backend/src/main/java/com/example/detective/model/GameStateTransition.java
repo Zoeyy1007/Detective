@@ -22,9 +22,16 @@ public class GameStateTransition extends BaseEntity {
     @JoinColumn(name = "target_state_id", nullable = false)
     private GameStateDefinition targetState;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "event_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "event_id")
     private StoryEvent event;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "asked_character_id")
+    private DetectiveCharacter askedCharacter;
+
+    @Column(name = "asked_about_keyword")
+    private String askedAboutKeyword;
 
     @Column(name = "child_order", nullable = false)
     private int childOrder;
@@ -34,12 +41,14 @@ public class GameStateTransition extends BaseEntity {
 
     public GameStateTransition(
             StoryVersion storyVersion, GameStateDefinition sourceState, GameStateDefinition targetState,
-            StoryEvent event, int childOrder
+            StoryEvent event, DetectiveCharacter askedCharacter, String askedAboutKeyword, int childOrder
     ) {
         this.storyVersion = storyVersion;
         this.sourceState = sourceState;
         this.targetState = targetState;
         this.event = event;
+        this.askedCharacter = askedCharacter;
+        this.askedAboutKeyword = askedAboutKeyword;
         this.childOrder = childOrder;
     }
 
@@ -47,5 +56,7 @@ public class GameStateTransition extends BaseEntity {
     public GameStateDefinition getSourceState() { return sourceState; }
     public GameStateDefinition getTargetState() { return targetState; }
     public StoryEvent getEvent() { return event; }
+    public DetectiveCharacter getAskedCharacter() { return askedCharacter; }
+    public String getAskedAboutKeyword() { return askedAboutKeyword; }
     public int getChildOrder() { return childOrder; }
 }

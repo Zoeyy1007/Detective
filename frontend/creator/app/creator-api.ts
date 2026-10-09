@@ -50,7 +50,8 @@ export type RelationshipDocument = {
 };
 export type StateDocument = {
   id?: string; key: string; stateNumber: number; parentKey: string | null;
-  eventKey: string | null; childOrder: number; willUnlockEvidenceKeys: string[];
+  eventKey: string | null; askedCharacterKey: string | null; askedAboutKeyword: string | null;
+  childOrder: number; willUnlockEvidenceKeys: string[];
 };
 export type ActionDocument = {
   id?: string; actionOrder: number; actionType: string; targetType: string;

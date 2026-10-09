@@ -165,12 +165,14 @@ public final class CreatorDtos {
 
     public record StateDocument(
             UUID id, String key, int stateNumber, String parentKey, String eventKey,
+            String askedCharacterKey, String askedAboutKeyword,
             int childOrder, List<String> willUnlockEvidenceKeys
     ) {
     }
 
     public record StateInput(
             String key, int stateNumber, String parentKey, String eventKey,
+            String askedCharacterKey, String askedAboutKeyword,
             int childOrder, List<String> willUnlockEvidenceKeys
     ) {
     }

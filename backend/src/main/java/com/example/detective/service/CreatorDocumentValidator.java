@@ -182,7 +182,10 @@ public class CreatorDocumentValidator {
         if (roots.size() != 1) throw invalid("The game-state tree must contain exactly one beginning state.");
         StateInput root = roots.getFirst();
         if (root.stateNumber() != 1) throw invalid("The beginning state must be state 1.");
-        if (!text(root.eventKey()).isBlank()) throw invalid("The beginning state cannot have an unlock condition.");
+        if (!text(root.eventKey()).isBlank() || !text(root.askedCharacterKey()).isBlank()
+                || !text(root.askedAboutKeyword()).isBlank()) {
+            throw invalid("The beginning state cannot have an unlock condition.");
+        }
         Map<String, List<String>> childrenByParent = new LinkedHashMap<>();
         Set<String> parentEventPairs = new HashSet<>();
         states.forEach(item -> {
@@ -196,12 +199,29 @@ public class CreatorDocumentValidator {
                 throw invalid("State " + item.stateNumber() + " references unknown parent " + parentKey);
             }
             if (parentKey.equals(item.key())) throw invalid("A game state cannot be its own parent.");
-            String eventKey = required(item.eventKey(), "State " + item.stateNumber() + " unlock event");
-            if (!eventKeys.contains(eventKey)) {
+            String eventKey = text(item.eventKey());
+            String askedCharacterKey = text(item.askedCharacterKey());
+            String askedAboutKeyword = text(item.askedAboutKeyword());
+            boolean hasEventCondition = !eventKey.isBlank();
+            boolean hasAskedCondition = !askedCharacterKey.isBlank() || !askedAboutKeyword.isBlank();
+            if (!hasEventCondition && !hasAskedCondition) {
+                throw invalid("State " + item.stateNumber() + " requires at least one unlock condition.");
+            }
+            if (hasEventCondition && !eventKeys.contains(eventKey)) {
                 throw invalid("State " + item.stateNumber() + " references unknown event " + eventKey);
             }
-            if (!parentEventPairs.add(parentKey + "\u0000" + eventKey)) {
+            if (hasEventCondition && !parentEventPairs.add(parentKey + "\u0000" + eventKey)) {
                 throw invalid("A parent state cannot use the same timeline event for two child states.");
+            }
+            if (hasAskedCondition) {
+                if (askedCharacterKey.isBlank() || askedAboutKeyword.isBlank()) {
+                    throw invalid("State " + item.stateNumber()
+                            + " must choose both a character and a keyword for its asked-about condition.");
+                }
+                if (!characterKeys.contains(askedCharacterKey)) {
+                    throw invalid("State " + item.stateNumber()
+                            + " references unknown character " + askedCharacterKey);
+                }
             }
             if (item.childOrder() < 0) throw invalid("Game-state child order cannot be negative.");
             childrenByParent.computeIfAbsent(parentKey, ignored -> new ArrayList<>()).add(item.key());
@@ -294,7 +314,8 @@ public class CreatorDocumentValidator {
     }
 
     List<StateInput> ensureRootState(List<StateInput> states) {
-        return states.isEmpty() ? List.of(new StateInput("state-1", 1, null, null, 0, List.of())) : states;
+        return states.isEmpty()
+                ? List.of(new StateInput("state-1", 1, null, null, null, null, 0, List.of())) : states;
     }
 
     private void visitStateTree(String stateKey, Map<String, List<String>> childrenByParent, Set<String> visited) {
