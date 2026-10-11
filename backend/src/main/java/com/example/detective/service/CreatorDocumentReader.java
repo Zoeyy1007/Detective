@@ -2,10 +2,12 @@ package com.example.detective.service;
 
 import static com.example.detective.dto.CreatorDtos.*;
 
+import com.example.detective.exception.InvalidCreatorDocumentException;
 import com.example.detective.model.CharacterFact;
 import com.example.detective.model.CharacterRelationship;
 import com.example.detective.model.DetectiveCharacter;
 import com.example.detective.model.Evidence;
+import com.example.detective.model.EvidenceCategory;
 import com.example.detective.model.Fact;
 import com.example.detective.model.RuleAction;
 import com.example.detective.model.Story;
@@ -104,7 +106,9 @@ public class CreatorDocumentReader {
                 item.getContentMarkdown(), item.getFileUrl(), item.isInitialVisible(), item.getSortOrder(),
                 evidenceFactRepository.findAllByEvidence_Id(item.getId()).stream()
                         .map(link -> link.getFact().getKey()).toList(),
-                item.getRelatedCharacters().stream().map(DetectiveCharacter::getKey).sorted().toList()
+                item.getRelatedCharacters().stream().map(DetectiveCharacter::getKey).sorted().toList(),
+                item.getCategory(), testimony(item),
+                item.getDiscoveryConfiguration() == null ? null : item.getDiscoveryConfiguration().recordSearch()
         )).toList();
         List<RuleDocument> rules = ruleRepository.findAllByStoryVersion_IdOrderByEvaluationOrderAsc(version.getId())
                 .stream().map(rule -> new RuleDocument(
@@ -208,7 +212,42 @@ public class CreatorDocumentReader {
     EvidenceInput toInput(EvidenceDocument value) {
         return new EvidenceInput(
                 value.key(), value.title(), value.description(), value.type(), value.contentMarkdown(), value.fileUrl(),
-                value.initialVisible(), value.sortOrder(), value.relatedFactKeys(), value.relatedCharacterKeys()
+                value.initialVisible(), value.sortOrder(), value.relatedFactKeys(), value.relatedCharacterKeys(),
+                value.category(), value.testimony(), value.recordSearch()
+        );
+    }
+
+    List<EvidenceInput> withStoredDiscovery(StoryVersion version, List<EvidenceInput> inputs) {
+        if (inputs.stream().anyMatch(java.util.Objects::isNull)) {
+            throw new InvalidCreatorDocumentException("Evidence cannot contain null entries.");
+        }
+        Map<String, Evidence> stored = evidenceRepository.findAllByStoryVersion_IdOrderBySortOrderAsc(version.getId())
+                .stream().collect(Collectors.toMap(Evidence::getKey, value -> value));
+        return inputs.stream().map(input -> {
+            // Older clients omit all discovery fields; preserve configuration without loading the full aggregate.
+            if (input.category() != null || input.testimony() != null || input.recordSearch() != null) return input;
+            Evidence previous = stored.get(input.key());
+            var configuration = previous == null ? null : previous.getDiscoveryConfiguration();
+            return new EvidenceInput(
+                    input.key(), input.title(), input.description(), input.type(), input.contentMarkdown(),
+                    input.fileUrl(), input.initialVisible(), input.sortOrder(), input.relatedFactKeys(),
+                    input.relatedCharacterKeys(), previous == null ? EvidenceCategory.RECORD : previous.getCategory(),
+                    input.initialVisible() || previous == null ? null : testimony(previous),
+                    input.initialVisible() || configuration == null ? null : configuration.recordSearch()
+            );
+        }).toList();
+    }
+
+    private TestimonyDiscovery testimony(Evidence evidence) {
+        var configuration = evidence.getDiscoveryConfiguration();
+        if (evidence.getTestimonyCharacter() == null && (configuration == null || configuration.testimony() == null)) {
+            return null;
+        }
+        var testimony = configuration == null ? null : configuration.testimony();
+        return new TestimonyDiscovery(
+                evidence.getTestimonyCharacter() == null ? null : evidence.getTestimonyCharacter().getKey(),
+                testimony == null ? null : testimony.unlockMode(),
+                testimony == null ? null : testimony.disclosureCondition()
         );
     }
 

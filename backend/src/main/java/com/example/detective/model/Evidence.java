@@ -2,6 +2,8 @@ package com.example.detective.model;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.JoinTable;
@@ -10,6 +12,8 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "evidence")
@@ -29,6 +33,18 @@ public class Evidence extends BaseEntity {
 
     @Column(name = "evidence_type", length = 80)
     private String type;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private EvidenceCategory category = EvidenceCategory.RECORD;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "testimony_character_id")
+    private DetectiveCharacter testimonyCharacter;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "discovery_configuration_json", columnDefinition = "jsonb")
+    private EvidenceDiscoveryConfiguration discoveryConfiguration;
 
     @Column(name = "content_markdown", columnDefinition = "text")
     private String contentMarkdown;
@@ -82,6 +98,27 @@ public class Evidence extends BaseEntity {
 
     public String getType() {
         return type;
+    }
+
+    public EvidenceCategory getCategory() {
+        return category;
+    }
+
+    public DetectiveCharacter getTestimonyCharacter() {
+        return testimonyCharacter;
+    }
+
+    public EvidenceDiscoveryConfiguration getDiscoveryConfiguration() {
+        return discoveryConfiguration;
+    }
+
+    public void configureDiscovery(
+            EvidenceCategory category, DetectiveCharacter character,
+            EvidenceDiscoveryConfiguration configuration
+    ) {
+        this.category = category;
+        this.testimonyCharacter = character;
+        this.discoveryConfiguration = configuration;
     }
 
     public String getDescription() {

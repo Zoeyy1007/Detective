@@ -1,5 +1,6 @@
 package com.example.detective.dto;
 
+import com.example.detective.model.EvidenceCategory;
 import java.util.UUID;
 
 public record EvidenceSummaryResponse(
@@ -8,6 +9,7 @@ public record EvidenceSummaryResponse(
         String title,
         String type,
         boolean initiallyVisible,
-        int sortOrder
+        int sortOrder,
+        EvidenceCategory category
 ) {
 }

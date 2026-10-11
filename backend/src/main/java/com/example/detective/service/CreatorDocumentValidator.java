@@ -4,6 +4,8 @@ import static com.example.detective.dto.CreatorDtos.*;
 
 import com.example.detective.exception.InvalidCreatorDocumentException;
 import com.example.detective.game.ConditionEvaluator;
+import com.example.detective.model.EvidenceCategory;
+import com.example.detective.model.EvidenceDiscoveryConfiguration.UnlockMode;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -99,6 +101,7 @@ public class CreatorDocumentValidator {
             requireReferences(item.relatedFactKeys(), factKeys, "evidence " + item.key() + " related fact");
             requireReferences(item.relatedCharacterKeys(), characterKeys,
                     "evidence " + item.key() + " related character");
+            validateEvidenceDiscovery(item, characterKeys, factKeys, eventKeys, publishing);
         });
         LocalDate timelineStartDate = parseDate(version.timelineStartDate());
         if (!timeline.isEmpty() && timelineStartDate == null) {
@@ -229,6 +232,77 @@ public class CreatorDocumentValidator {
         Object child = condition.get("condition");
         if (child instanceof Map<?, ?> value) {
             validateConditionReferences(ruleKey, stringMap(value), characterKeys, factKeys, evidenceKeys);
+        }
+    }
+
+    private void validateEvidenceDiscovery(
+            EvidenceInput evidence, Set<String> characters, Set<String> facts, Set<String> events,
+            boolean publishing
+    ) {
+        String label = "Evidence " + evidence.key();
+        if (evidence.category() == null) throw invalid(label + " requires a category.");
+        var testimony = evidence.testimony();
+        var search = evidence.recordSearch();
+        if (evidence.initialVisible()) {
+            if (testimony != null || search != null) {
+                throw invalid(label + " is initially visible and cannot have discovery configuration.");
+            }
+            return;
+        }
+        if (evidence.category() == EvidenceCategory.TESTIMONY) {
+            if (search != null) throw invalid(label + " is testimony and cannot have record search metadata.");
+            if (testimony == null) {
+                if (publishing) throw invalid(label + " requires testimony discovery configuration before publishing.");
+                return;
+            }
+            String character = required(testimony.characterKey(), label + " testimony character");
+            requireReferences(List.of(character), characters, label + " testimony character");
+            if (testimony.unlockMode() == null) throw invalid(label + " requires a testimony unlock mode.");
+            var condition = testimony.disclosureCondition();
+            if (testimony.unlockMode() == UnlockMode.FIRST_SUBSTANTIVE_REPLY) {
+                if (condition != null) throw invalid(label + " first reply mode cannot have a disclosure condition.");
+                return;
+            }
+            if (condition == null || condition.type() == null) {
+                throw invalid(label + " requires an ANY or ALL disclosure condition.");
+            }
+            validateDiscoveryStrings(condition.factKeys(), label + " disclosure facts", 160);
+            validateDiscoveryStrings(condition.eventKeys(), label + " disclosure events", 160);
+            if (safe(condition.factKeys()).isEmpty() && safe(condition.eventKeys()).isEmpty()) {
+                throw invalid(label + " requires at least one disclosed fact or event.");
+            }
+            requireReferences(condition.factKeys(), facts, label + " disclosure fact");
+            requireReferences(condition.eventKeys(), events, label + " disclosure event");
+        } else {
+            if (testimony != null) throw invalid(label + " is a record and cannot have testimony configuration.");
+            if (search == null) {
+                if (publishing) throw invalid(label + " requires record search metadata before publishing.");
+                return;
+            }
+            boundedDiscoveryText(search.system(), label + " search system", 80);
+            boundedDiscoveryText(search.searchSynopsis(), label + " search synopsis", 1000);
+            validateDiscoveryStrings(search.subjects(), label + " search subjects", 280);
+            validateDiscoveryStrings(search.locations(), label + " search locations", 280);
+            validateDiscoveryStrings(search.timeHints(), label + " search time hints", 280);
+            validateDiscoveryStrings(search.aliases(), label + " search aliases", 280);
+            if (safe(search.subjects()).isEmpty() && safe(search.locations()).isEmpty()
+                    && safe(search.aliases()).isEmpty()) {
+                throw invalid(label + " requires a search subject, location, or alias.");
+            }
+        }
+    }
+
+    private void boundedDiscoveryText(String value, String label, int limit) {
+        required(value, label);
+        if (value.length() > limit) throw invalid(label + " exceeds " + limit + " characters.");
+    }
+
+    private void validateDiscoveryStrings(List<String> values, String label, int itemLimit) {
+        if (safe(values).size() > 50) throw invalid(label + " cannot contain more than 50 entries.");
+        Set<String> seen = new HashSet<>();
+        for (String value : safe(values)) {
+            boundedDiscoveryText(value, label + " entry", itemLimit);
+            if (!seen.add(value)) throw invalid(label + " contains duplicate entry " + value + ".");
         }
     }
 

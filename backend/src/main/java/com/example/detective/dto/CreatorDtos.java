@@ -1,9 +1,15 @@
 package com.example.detective.dto;
 
+import com.example.detective.model.EvidenceCategory;
+import com.example.detective.model.DiscoveryTextDeserializer;
+import com.example.detective.model.EvidenceDiscoveryConfiguration.DisclosureCondition;
+import com.example.detective.model.EvidenceDiscoveryConfiguration.RecordSearch;
+import com.example.detective.model.EvidenceDiscoveryConfiguration.UnlockMode;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 public final class CreatorDtos {
     private CreatorDtos() {
@@ -94,14 +100,30 @@ public final class CreatorDtos {
     public record EvidenceDocument(
             UUID id, String key, String title, String description, String type, String contentMarkdown,
             String fileUrl, boolean initialVisible, int sortOrder, List<String> relatedFactKeys,
-            List<String> relatedCharacterKeys
+            List<String> relatedCharacterKeys, EvidenceCategory category,
+            TestimonyDiscovery testimony, RecordSearch recordSearch
     ) {
     }
 
     public record EvidenceInput(
             String key, String title, String description, String type, String contentMarkdown,
             String fileUrl, boolean initialVisible, int sortOrder, List<String> relatedFactKeys,
-            List<String> relatedCharacterKeys
+            List<String> relatedCharacterKeys, EvidenceCategory category,
+            TestimonyDiscovery testimony, RecordSearch recordSearch
+    ) {
+        public EvidenceInput(
+                String key, String title, String description, String type, String contentMarkdown,
+                String fileUrl, boolean initialVisible, int sortOrder, List<String> relatedFactKeys,
+                List<String> relatedCharacterKeys
+        ) {
+            this(key, title, description, type, contentMarkdown, fileUrl, initialVisible, sortOrder,
+                    relatedFactKeys, relatedCharacterKeys, null, null, null);
+        }
+    }
+
+    public record TestimonyDiscovery(
+            @JsonDeserialize(using = DiscoveryTextDeserializer.class) String characterKey,
+            UnlockMode unlockMode, DisclosureCondition disclosureCondition
     ) {
     }
 

@@ -196,7 +196,8 @@ public class GameSessionService {
                         item.getEvidence().getFileUrl(),
                         item.getSourceType(),
                         item.getSourceKey(),
-                        item.getDiscoveredAt()
+                        item.getDiscoveredAt(),
+                        item.getEvidence().getCategory()
                 ))
                 .toList();
     }

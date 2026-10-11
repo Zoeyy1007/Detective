@@ -81,7 +81,8 @@ public class StoryService {
                         item.getTitle(),
                         item.getType(),
                         item.isInitialVisible(),
-                        item.getSortOrder()
+                        item.getSortOrder(),
+                        item.getCategory()
                 ))
                 .toList();
 

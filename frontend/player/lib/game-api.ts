@@ -33,6 +33,7 @@ export type DiscoveredEvidence = {
   title: string;
   description?: string | null;
   type?: string | null;
+  category: 'TESTIMONY' | 'RECORD';
   contentMarkdown?: string | null;
   fileUrl?: string | null;
   sourceType?: string | null;
