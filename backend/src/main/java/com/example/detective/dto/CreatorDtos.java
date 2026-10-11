@@ -22,7 +22,7 @@ public final class CreatorDtos {
             UUID id, String title, String description, boolean sample, boolean owned,
             VersionDocument version, List<CharacterDocument> characters, List<FactDocument> facts,
             List<EvidenceDocument> evidence, List<TimelineDocument> timeline, List<EventDocument> events,
-            List<RelationshipDocument> relationships, List<StateDocument> states, List<RuleDocument> rules
+            List<RelationshipDocument> relationships, List<RuleDocument> rules
     ) {
     }
 
@@ -30,14 +30,14 @@ public final class CreatorDtos {
             String title, String description,
             VersionInput version, List<CharacterInput> characters, List<FactInput> facts,
             List<EvidenceInput> evidence, List<TimelineInput> timeline, List<EventInput> events,
-            List<RelationshipInput> relationships, List<StateInput> states, List<RuleInput> rules
+            List<RelationshipInput> relationships, List<RuleInput> rules
     ) {
         public SaveStoryDocument(
                 String title, String description, VersionInput version, List<CharacterInput> characters,
                 List<FactInput> facts, List<EvidenceInput> evidence, List<TimelineInput> timeline,
-                List<EventInput> events, List<StateInput> states, List<RuleInput> rules
+                List<EventInput> events, List<RuleInput> rules
         ) {
-            this(title, description, version, characters, facts, evidence, timeline, events, List.of(), states, rules);
+            this(title, description, version, characters, facts, evidence, timeline, events, List.of(), rules);
         }
     }
 
@@ -161,20 +161,6 @@ public final class CreatorDtos {
     }
 
     public record RelationshipEventInput(String eventKey, String interpretation) {
-    }
-
-    public record StateDocument(
-            UUID id, String key, int stateNumber, String parentKey, String eventKey,
-            String askedCharacterKey, String askedAboutKeyword,
-            int childOrder, List<String> willUnlockEvidenceKeys
-    ) {
-    }
-
-    public record StateInput(
-            String key, int stateNumber, String parentKey, String eventKey,
-            String askedCharacterKey, String askedAboutKeyword,
-            int childOrder, List<String> willUnlockEvidenceKeys
-    ) {
     }
 
     public record RuleDocument(

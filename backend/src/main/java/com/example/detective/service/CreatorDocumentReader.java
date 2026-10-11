@@ -7,8 +7,6 @@ import com.example.detective.model.CharacterRelationship;
 import com.example.detective.model.DetectiveCharacter;
 import com.example.detective.model.Evidence;
 import com.example.detective.model.Fact;
-import com.example.detective.model.GameStateDefinition;
-import com.example.detective.model.GameStateTransition;
 import com.example.detective.model.RuleAction;
 import com.example.detective.model.Story;
 import com.example.detective.model.StoryEvent;
@@ -20,8 +18,6 @@ import com.example.detective.repository.EvidenceFactRepository;
 import com.example.detective.repository.EvidenceRepository;
 import com.example.detective.repository.EventCharacterKnowledgeRepository;
 import com.example.detective.repository.FactRepository;
-import com.example.detective.repository.GameStateRepository;
-import com.example.detective.repository.GameStateTransitionRepository;
 import com.example.detective.repository.RelationshipEventLinkRepository;
 import com.example.detective.repository.RelationshipFactLinkRepository;
 import com.example.detective.repository.RuleActionRepository;
@@ -31,7 +27,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
@@ -42,8 +37,6 @@ public class CreatorDocumentReader {
     private final EvidenceRepository evidenceRepository;
     private final StoryEventRepository eventRepository;
     private final EventCharacterKnowledgeRepository eventKnowledgeRepository;
-    private final GameStateRepository gameStateRepository;
-    private final GameStateTransitionRepository gameStateTransitionRepository;
     private final CharacterFactRepository characterFactRepository;
     private final CharacterRelationshipRepository relationshipRepository;
     private final RelationshipEventLinkRepository relationshipEventRepository;
@@ -58,8 +51,6 @@ public class CreatorDocumentReader {
             EvidenceRepository evidenceRepository,
             StoryEventRepository eventRepository,
             EventCharacterKnowledgeRepository eventKnowledgeRepository,
-            GameStateRepository gameStateRepository,
-            GameStateTransitionRepository gameStateTransitionRepository,
             CharacterFactRepository characterFactRepository,
             CharacterRelationshipRepository relationshipRepository,
             RelationshipEventLinkRepository relationshipEventRepository,
@@ -73,8 +64,6 @@ public class CreatorDocumentReader {
         this.evidenceRepository = evidenceRepository;
         this.eventRepository = eventRepository;
         this.eventKnowledgeRepository = eventKnowledgeRepository;
-        this.gameStateRepository = gameStateRepository;
-        this.gameStateTransitionRepository = gameStateTransitionRepository;
         this.characterFactRepository = characterFactRepository;
         this.relationshipRepository = relationshipRepository;
         this.relationshipEventRepository = relationshipEventRepository;
@@ -117,26 +106,6 @@ public class CreatorDocumentReader {
                         .map(link -> link.getFact().getKey()).toList(),
                 item.getRelatedCharacters().stream().map(DetectiveCharacter::getKey).sorted().toList()
         )).toList();
-        List<GameStateDefinition> storedStates = gameStateRepository
-                .findAllByStoryVersion_IdOrderByStateNumberAsc(version.getId());
-        Map<UUID, GameStateTransition> incomingTransitions = gameStateTransitionRepository
-                .findAllByStoryVersion_IdOrderByChildOrderAsc(version.getId()).stream()
-                .collect(Collectors.toMap(transition -> transition.getTargetState().getId(), Function.identity()));
-        List<StateDocument> stateDocuments = storedStates.isEmpty()
-                ? List.of(new StateDocument(null, "state-1", 1, null, null, null, null, 0, List.of()))
-                : storedStates.stream().map(state -> {
-                    GameStateTransition transition = incomingTransitions.get(state.getId());
-                    return new StateDocument(
-                            state.getId(), state.getKey(), state.getStateNumber(),
-                            transition == null ? null : transition.getSourceState().getKey(),
-                            transition == null || transition.getEvent() == null ? null : transition.getEvent().getKey(),
-                            transition == null || transition.getAskedCharacter() == null
-                                    ? null : transition.getAskedCharacter().getKey(),
-                            transition == null ? null : transition.getAskedAboutKeyword(),
-                            transition == null ? 0 : transition.getChildOrder(),
-                            state.getUnlockedEvidence().stream().map(Evidence::getKey).sorted().toList()
-                    );
-                }).toList();
         List<RuleDocument> rules = ruleRepository.findAllByStoryVersion_IdOrderByEvaluationOrderAsc(version.getId())
                 .stream().map(rule -> new RuleDocument(
                         rule.getId(), rule.getKey(), rule.getName(), rule.getCondition(), rule.isEnabled(),
@@ -195,7 +164,6 @@ public class CreatorDocumentReader {
                                                 link.getEvent().getKey(), link.getInterpretation()
                                         )).toList()
                         )).toList(),
-                stateDocuments,
                 rules
         );
     }
@@ -269,12 +237,6 @@ public class CreatorDocumentReader {
                 value.viewOfCharacter(), value.relatedFactKeys(), value.relatedEvents().stream()
                         .map(link -> new RelationshipEventInput(link.eventKey(), link.interpretation())).toList()
         );
-    }
-
-    StateInput toInput(StateDocument value) {
-        return new StateInput(value.key(), value.stateNumber(), value.parentKey(), value.eventKey(),
-                value.askedCharacterKey(), value.askedAboutKeyword(), value.childOrder(),
-                value.willUnlockEvidenceKeys());
     }
 
     RuleInput toInput(RuleDocument value) {

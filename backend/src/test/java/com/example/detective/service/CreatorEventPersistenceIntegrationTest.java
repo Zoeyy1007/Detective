@@ -35,11 +35,10 @@ class CreatorEventPersistenceIntegrationTest extends PostgresIntegrationTest {
                 null, null, null, null, null, null,
                 null, null, null, null, null, null
         );
-        var rootState = new StateInput("state-1", 1, null, null, null, null, 0, List.of());
 
         creator.saveStory(owner.getId(), story.id(), new SaveStoryDocument(
                 story.title(), story.description(), version, List.of(character), List.of(), List.of(),
-                List.of(), List.of(event), List.of(rootState), List.of()
+                List.of(), List.of(event), List.of(), List.of()
         ));
 
         var reloaded = creator.getStory(owner.getId(), story.id());
