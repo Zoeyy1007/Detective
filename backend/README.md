@@ -156,7 +156,26 @@ Creator-authored timeline and historical entries both live in `events`. `session
 
 Character roles are constrained to witness, suspect, victim, or other. A story version can contain at most one victim, and an other role requires a specific relationship label. Creator facts are public knowledge with backend-generated stable keys, creator-visible sequence numbers, optional descriptions, and relational links to any number of characters. Evidence supports the same relational character links. These links are supplied automatically to the matching persona context; public facts are also present when a game starts.
 
-Game-state authoring is normalized across state, transition-edge, and evidence-unlock tables. State 1 is the single beginning state. Each non-root state has one incoming transition conditioned on a timeline event, and each state can have at most ten children. Saves reject invalid references, duplicate deterministic transitions, cycles, and unreachable nodes. Runtime event-discovery advancement is intentionally separate from this creator authoring model.
+Evidence authoring includes `category` (`TESTIMONY` or `RECORD`), `testimony`, and `recordSearch`.
+Category is separate from the legacy artifact `type`. An `initialVisible` item has neither testimony
+discovery nor record-search configuration. Non-initial testimony selects a character and either
+`FIRST_SUBSTANTIVE_REPLY` or `DISCLOSURE`; disclosure conditions use `ANY` or `ALL` over authored
+`factKeys` and `eventKeys`. Non-initial records specify a search `system`, `subjects`, `locations`,
+`timeHints`, `aliases`, and `searchSynopsis`. A system, synopsis, and at least one subject, location,
+or alias are required when search metadata is supplied.
+
+Drafts can omit discovery configuration while work is incomplete. Publication requires complete
+configuration for every non-initial item. Supplied invalid modes, conflicting categories, unknown
+references, blank entries, or oversized metadata are rejected during saving. Older clients that omit
+all three discovery fields retain stored discovery metadata for an existing evidence key; new items
+from those clients default to an incomplete `RECORD`. Supplying a category with null discovery fields
+explicitly clears configuration. Initial availability clears preserved legacy discovery metadata.
+
+Migration V29 classifies legacy statements and maps unambiguous authored speakers, retains authored
+record aliases under `CASE_RECORDS`, and preserves existing session discoveries. Statements without
+an explicit speaker mapping need author correction before a new draft can be published. Player
+evidence APIs expose category but do not expose discovery configuration. The new fields establish the
+authoring contract only: runtime unlock rules continue to operate until the later evidence-runtime PRs.
 
 ## Run and test
 

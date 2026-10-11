@@ -105,7 +105,7 @@ public class CreatorService {
         VersionInput version = request.version() == null ? validator.emptyVersion() : request.version();
         List<CharacterInput> characters = validator.safe(request.characters());
         List<FactInput> facts = validator.withGeneratedFactKeys(validator.safe(request.facts()));
-        List<EvidenceInput> evidence = validator.safe(request.evidence());
+        List<EvidenceInput> evidence = documentReader.withStoredDiscovery(draft, validator.safe(request.evidence()));
         List<TimelineInput> timeline = validator.safe(request.timeline());
         List<EventInput> events = validator.safe(request.events());
         if (request.relationships() == null) {
@@ -168,6 +168,7 @@ public class CreatorService {
                 document.rules().stream().map(documentReader::toInput).toList()
         );
     }
+
 
     private StoryDocument toDocument(Story story, StoryVersion version, UUID creatorId) {
         return documentReader.toDocument(story, version, isSample(story), isOwnedBy(story, creatorId));

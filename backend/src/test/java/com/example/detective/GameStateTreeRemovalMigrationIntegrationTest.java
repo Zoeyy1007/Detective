@@ -80,11 +80,11 @@ class GameStateTreeRemovalMigrationIntegrationTest {
                 UUID.randomUUID(), conversation, "Retained interview");
         Map<String, List<String>> before = retainedData(jdbc);
 
-        assertThat(migration("tree_upgrade", "latest").migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(migration("tree_upgrade", "28").migrate().migrationsExecuted).isEqualTo(1);
 
         assertTreeAbsent(jdbc);
         assertThat(retainedData(jdbc)).isEqualTo(before);
-        assertThat(migration("tree_upgrade", "latest").migrate().migrationsExecuted).isZero();
+        assertThat(migration("tree_upgrade", "28").migrate().migrationsExecuted).isZero();
     }
 
     @Test
@@ -104,7 +104,7 @@ class GameStateTreeRemovalMigrationIntegrationTest {
         jdbc.execute("CREATE TABLE unexpected_dependency (state_id UUID REFERENCES game_states(id))");
         var before = retainedData(jdbc);
 
-        assertThatThrownBy(() -> migration("tree_dependency", "latest").migrate())
+        assertThatThrownBy(() -> migration("tree_dependency", "28").migrate())
                 .isInstanceOf(FlywayException.class);
 
         assertThat(jdbc.queryForList("SELECT tablename FROM pg_tables WHERE schemaname = current_schema()",

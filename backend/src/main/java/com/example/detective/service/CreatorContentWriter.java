@@ -6,6 +6,7 @@ import com.example.detective.model.CharacterFact;
 import com.example.detective.model.CharacterRelationship;
 import com.example.detective.model.DetectiveCharacter;
 import com.example.detective.model.Evidence;
+import com.example.detective.model.EvidenceDiscoveryConfiguration;
 import com.example.detective.model.EvidenceFact;
 import com.example.detective.model.EventCharacterKnowledge;
 import com.example.detective.model.Fact;
@@ -127,6 +128,10 @@ public class CreatorContentWriter {
         evidenceFactRepository.deleteAllByEvidence_StoryVersion_Id(versionId);
         eventKnowledgeRepository.deleteAllByEvent_StoryVersion_Id(versionId);
         eventRepository.deleteAllByStoryVersion_Id(versionId);
+        for (Evidence item : evidenceRepository.findAllByStoryVersion_IdOrderBySortOrderAsc(versionId)) {
+            item.configureDiscovery(item.getCategory(), null, null);
+        }
+        evidenceRepository.flush();
         characterRepository.deleteAllByStoryVersion_Id(versionId);
         evidenceRepository.deleteAllByStoryVersion_Id(versionId);
         factRepository.deleteAllByStoryVersion_Id(versionId);
@@ -185,6 +190,17 @@ public class CreatorContentWriter {
                     .map(charactersByKey::get).collect(Collectors.toCollection(java.util.LinkedHashSet::new));
             Evidence relatedEvidence = evidenceByKey.get(input.key());
             relatedEvidence.setRelatedCharacters(relatedCharacters);
+            var testimony = input.testimony();
+            var configuration = testimony == null && input.recordSearch() == null ? null
+                    : new EvidenceDiscoveryConfiguration(
+                            testimony == null ? null : new EvidenceDiscoveryConfiguration.Testimony(
+                                    testimony.unlockMode(), testimony.disclosureCondition()
+                            ), input.recordSearch()
+                    );
+            relatedEvidence.configureDiscovery(
+                    input.category(), testimony == null ? null : charactersByKey.get(testimony.characterKey()),
+                    configuration
+            );
             evidenceRepository.save(relatedEvidence);
         }
         for (CharacterInput input : characters) {

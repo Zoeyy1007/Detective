@@ -23,9 +23,22 @@ export type CharacterDocument = {
 export type FactDocument = {
   id?: string; key: string; title: string; description: string | null; publiclyKnown: boolean; relatedCharacterKeys: string[];
 };
+export type EvidenceCategory = 'TESTIMONY' | 'RECORD';
+export type TestimonyDiscovery = {
+  characterKey: string;
+  unlockMode: 'FIRST_SUBSTANTIVE_REPLY' | 'DISCLOSURE';
+  disclosureCondition: {
+    type: 'ANY' | 'ALL'; factKeys: string[]; eventKeys: string[];
+  } | null;
+};
+export type RecordSearch = {
+  system: string; subjects: string[]; locations: string[]; timeHints: string[];
+  aliases: string[]; searchSynopsis: string;
+};
 export type EvidenceDocument = {
   id?: string; key: string; title: string; description: string; type: string; contentMarkdown: string;
   fileUrl: string; initialVisible: boolean; sortOrder: number; relatedFactKeys: string[]; relatedCharacterKeys: string[];
+  category?: EvidenceCategory; testimony?: TestimonyDiscovery | null; recordSearch?: RecordSearch | null;
 };
 export type TimelineDocument = {
   id?: string; key: string; title: string; description: string; locationLabel: string;

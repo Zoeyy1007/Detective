@@ -1,5 +1,6 @@
 package com.example.detective.dto;
 
+import com.example.detective.model.EvidenceCategory;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -13,6 +14,7 @@ public record DiscoveredEvidenceResponse(
         String fileUrl,
         String sourceType,
         String sourceKey,
-        Instant discoveredAt
+        Instant discoveredAt,
+        EvidenceCategory category
 ) {
 }
