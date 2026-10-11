@@ -7,20 +7,18 @@ import {
   type EventDocument, type FactDocument, type StoryDocument, type StoryListItem,
 } from './creator-api';
 import { VisualTimeline } from './visual-timeline';
-import { GameStateEditor } from './game-state-editor';
 import { EventKnowledgeEditor } from './event-knowledge-editor';
 import { RevealConditionEditor } from './reveal-condition-editor';
 import { RelationshipMatrix } from './relationship-matrix';
 import { nextEvidenceKey } from './evidence-key';
 import { characterDeletionImpact, removeCharacterFromDocument } from './character-deletion';
 
-type Tab = 'story' | 'characters' | 'relationships' | 'facts' | 'evidence' | 'timeline' | 'events' | 'state';
+type Tab = 'story' | 'characters' | 'relationships' | 'facts' | 'evidence' | 'timeline' | 'events';
 const tabs: Array<{ id: Tab; label: string; icon: string }> = [
   { id: 'story', label: 'Story', icon: '⌂' }, { id: 'characters', label: 'Characters', icon: '◎' },
   { id: 'relationships', label: 'Relationships', icon: '↔' },
   { id: 'facts', label: 'Facts', icon: '◆' }, { id: 'evidence', label: 'Evidence', icon: '▣' },
   { id: 'timeline', label: 'Timeline', icon: '↦' }, { id: 'events', label: 'Events', icon: '◷' },
-  { id: 'state', label: 'Game state', icon: '⌘' },
 ];
 const value = (text: string | null | undefined) => text ?? '';
 const EVENT_MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
@@ -141,7 +139,7 @@ export function CreatorDashboard({ user, onLogout }: { user: AuthUser; onLogout:
     characters: document.characters.length, facts: document.facts.length, evidence: document.evidence.length,
     timeline: document.timeline.length, events: document.events.length,
     relationships: document.relationships.length,
-    state: document.states.length, rules: document.rules.length,
+    rules: document.rules.length,
   } : null, [document]);
   const draft = document?.version.status === 'DRAFT';
   const pendingCharacter = document?.characters.find((character) => character.key === pendingCharacterKey) || null;
@@ -191,7 +189,6 @@ export function CreatorDashboard({ user, onLogout }: { user: AuthUser; onLogout:
             {tab === 'evidence' && <EvidenceEditor items={document.evidence} characters={document.characters} update={(i, p) => updateItem('evidence', i, p)} remove={(i) => removeItem('evidence', i)} add={() => update({ evidence: [...document.evidence, freshEvidence(nextEvidenceKey(document.evidence), document.evidence.length)] })} />}
             {tab === 'timeline' && <VisualTimeline key={`${document.id}-${document.version.id}`} items={document.timeline} characters={document.characters} evidence={document.evidence} facts={document.facts} timelineStartDate={document.version.timelineStartDate} onStartDate={(timelineStartDate) => updateVersion({ timelineStartDate })} update={(i, p) => updateItem('timeline', i, p)} remove={(i) => removeItem('timeline', i)} add={(item) => update({ timeline: [...document.timeline, item] })} />}
             {tab === 'events' && <EventsEditor items={document.events} characters={document.characters} evidence={document.evidence} facts={document.facts} update={(i, p) => updateItem('events', i, p)} remove={(i) => removeItem('events', i)} add={() => update({ events: [...document.events, freshEvent(document.events.length)] })} />}
-            {tab === 'state' && <GameStateEditor key={`${document.id}-${document.version.id}`} states={document.states} timeline={document.timeline} events={document.events} characters={document.characters} evidence={document.evidence} onChange={(states) => update({ states })} />}
           </fieldset>
         </section></div>
       </> : <div className="empty-state"><div>⌁</div><h2>No story selected</h2><p>Create a draft to begin building a playable case.</p></div>}
@@ -280,7 +277,7 @@ function FactsEditor({ items, characters, update, remove, add }: { items: FactDo
 
 function EvidenceEditor({ items, characters, update, remove, add }: { items: EvidenceDocument[]; characters: CharacterDocument[]; update: (i: number, p: Partial<EvidenceDocument>) => void; remove: (i: number) => void; add: () => void }) {
   // eslint-disable-next-line react/no-unescaped-entities
-  return <EditorFrame eyebrow="Archive" title="Evidence editor" description="Define each evidence item here, then choose when it becomes available in Game state."><CardList addLabel="Add evidence" add={add}>{items.map((item, index) => <EditorCard key={`${item.id || item.key}-${index}`} title={item.title || 'Untitled evidence'} subtitle={`EVIDENCE ${String(index + 1).padStart(2, '0')}`} remove={() => remove(index)}><Field label="Title"><input value={item.title} onChange={(event) => update(index, { title: event.target.value })} /></Field><Field label="Description"><textarea rows={2} value={item.description} onChange={(event) => update(index, { description: event.target.value })} /></Field><Field label="Evidence content (Markdown)"><textarea rows={7} value={item.contentMarkdown} onChange={(event) => update(index, { contentMarkdown: event.target.value })} /></Field><div className="participant-field fact-characters"><span>Related characters</span><p>Selected evidence is automatically connected to each character's persona.</p><div>{characters.map((character) => <label key={character.key} className={item.relatedCharacterKeys.includes(character.key) ? 'selected' : ''}><input type="checkbox" checked={item.relatedCharacterKeys.includes(character.key)} onChange={() => update(index, { relatedCharacterKeys: item.relatedCharacterKeys.includes(character.key) ? item.relatedCharacterKeys.filter((key) => key !== character.key) : [...item.relatedCharacterKeys, character.key] })} /><b>{character.initials || character.name.slice(0, 2).toUpperCase()}</b><span>{character.name || character.key}</span></label>)}</div></div><div className="form-grid"><Field label="File URL"><input value={item.fileUrl} onChange={(event) => update(index, { fileUrl: event.target.value })} /></Field><Check label="Visible when game starts" checked={item.initialVisible} onChange={(initialVisible) => update(index, { initialVisible })} /></div></EditorCard>)}</CardList></EditorFrame>;
+  return <EditorFrame eyebrow="Archive" title="Evidence editor" description="Define each evidence item and choose whether it is visible when the game begins."><CardList addLabel="Add evidence" add={add}>{items.map((item, index) => <EditorCard key={`${item.id || item.key}-${index}`} title={item.title || 'Untitled evidence'} subtitle={`EVIDENCE ${String(index + 1).padStart(2, '0')}`} remove={() => remove(index)}><Field label="Title"><input value={item.title} onChange={(event) => update(index, { title: event.target.value })} /></Field><Field label="Description"><textarea rows={2} value={item.description} onChange={(event) => update(index, { description: event.target.value })} /></Field><Field label="Evidence content (Markdown)"><textarea rows={7} value={item.contentMarkdown} onChange={(event) => update(index, { contentMarkdown: event.target.value })} /></Field><div className="participant-field fact-characters"><span>Related characters</span><p>Selected evidence is automatically connected to each character's persona.</p><div>{characters.map((character) => <label key={character.key} className={item.relatedCharacterKeys.includes(character.key) ? 'selected' : ''}><input type="checkbox" checked={item.relatedCharacterKeys.includes(character.key)} onChange={() => update(index, { relatedCharacterKeys: item.relatedCharacterKeys.includes(character.key) ? item.relatedCharacterKeys.filter((key) => key !== character.key) : [...item.relatedCharacterKeys, character.key] })} /><b>{character.initials || character.name.slice(0, 2).toUpperCase()}</b><span>{character.name || character.key}</span></label>)}</div></div><div className="form-grid"><Field label="File URL"><input value={item.fileUrl} onChange={(event) => update(index, { fileUrl: event.target.value })} /></Field><Check label="Visible when game starts" checked={item.initialVisible} onChange={(initialVisible) => update(index, { initialVisible })} /></div></EditorCard>)}</CardList></EditorFrame>;
 }
 
 function EventsEditor({ items, characters, evidence, facts, update, remove, add }: { items: EventDocument[]; characters: CharacterDocument[]; evidence: EvidenceDocument[]; facts: FactDocument[]; update: (i: number, p: Partial<EventDocument>) => void; remove: (i: number) => void; add: () => void }) {
@@ -382,7 +379,6 @@ function omittedDraftContent(before: StoryDocument, after: StoryDocument) {
     ['events', before.events, after.events],
     ['relationships', before.relationships.map((item) => ({ key: `${item.knowerCharacterKey}\u0000${item.knownCharacterKey}` })),
       after.relationships?.map((item) => ({ key: `${item.knowerCharacterKey}\u0000${item.knownCharacterKey}` }))],
-    ['game states', before.states, after.states],
     ['rules', before.rules, after.rules],
   ];
   return collections.flatMap(([label, expected, stored]) => {
