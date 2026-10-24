@@ -9,7 +9,7 @@ import com.example.detective.model.Story;
 import com.example.detective.model.StoryVersion;
 import com.example.detective.repository.CharacterRepository;
 import com.example.detective.repository.EvidenceRepository;
-import com.example.detective.repository.RuleRepository;
+import com.example.detective.repository.GameSessionRepository;
 import com.example.detective.repository.StoryRepository;
 import com.example.detective.repository.StoryVersionRepository;
 import java.util.List;
@@ -22,8 +22,8 @@ class StoryServiceTest {
     private final StoryVersionRepository versions = mock(StoryVersionRepository.class);
     private final CharacterRepository characters = mock(CharacterRepository.class);
     private final EvidenceRepository evidence = mock(EvidenceRepository.class);
-    private final RuleRepository rules = mock(RuleRepository.class);
-    private final StoryService service = new StoryService(stories, versions, characters, evidence, rules);
+    private final GameSessionRepository games = mock(GameSessionRepository.class);
+    private final StoryService service = new StoryService(stories, versions, characters, evidence, games);
 
     @Test
     void publishedStoryOmitsCharactersUnavailableForDialogue() {

@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { CreatorDashboard } from './creator-dashboard';
-import { clearAuthToken, currentUser, getAuthToken, login, type AuthUser } from './creator-api';
+import { currentUser, login, type AuthUser } from './creator-api';
 
 const playerUrl = process.env.NEXT_PUBLIC_PLAYER_URL || 'http://localhost:3000';
 
@@ -11,11 +11,9 @@ export default function Home() {
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
-    if (!getAuthToken()) { queueMicrotask(() => setChecking(false)); return; }
     currentUser().then((current) => {
-      if (!current.creatorActivated) clearAuthToken();
-      else setUser(current);
-    }).catch(clearAuthToken).finally(() => setChecking(false));
+      if (current.creatorActivated) setUser(current);
+    }).catch(() => setUser(null)).finally(() => setChecking(false));
   }, []);
 
   if (checking) return <PortalLoading label="Opening the story workshop…" />;

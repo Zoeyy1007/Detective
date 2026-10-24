@@ -149,7 +149,7 @@ public class CreatorService {
                 true
         );
         contentWriter.completeRelationshipMap(draft);
-        draft.publish();
+        draft.publish(story.getTitle(), story.getDescription());
         return toDocument(story, draft, creatorId);
     }
 

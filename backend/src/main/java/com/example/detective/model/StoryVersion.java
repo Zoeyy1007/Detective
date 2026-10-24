@@ -29,6 +29,12 @@ public class StoryVersion extends BaseEntity {
     @Column(name = "intro_markdown", columnDefinition = "text")
     private String introMarkdown;
 
+    @Column(name = "published_title", length = 240)
+    private String publishedTitle;
+
+    @Column(name = "published_description", columnDefinition = "text")
+    private String publishedDescription;
+
     @Column(name = "setting_markdown", columnDefinition = "text")
     private String settingMarkdown;
 
@@ -117,6 +123,15 @@ public class StoryVersion extends BaseEntity {
         this.status = "PUBLISHED";
         this.publishedAt = Instant.now();
     }
+
+    public void publish(String title, String description) {
+        this.publishedTitle = title;
+        this.publishedDescription = description;
+        publish();
+    }
+
+    public String getPublishedTitle() { return publishedTitle; }
+    public String getPublishedDescription() { return publishedDescription; }
 
     public Story getStory() {
         return story;

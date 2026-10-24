@@ -86,8 +86,9 @@ class CreatorEvidenceDiscoveryPersistenceIntegrationTest extends PostgresIntegra
         var playerEvidence = games.getDiscoveredEvidence(game.id(), owner);
         assertThat(playerEvidence).singleElement().satisfies(item -> assertThat(item.category()).isEqualTo(EvidenceCategory.RECORD));
         String playerJson = JsonMapper.builder().build().writeValueAsString(stories.getPublishedStory(slug));
-        assertThat(playerJson).contains("\"category\":\"TESTIMONY\"")
-                .doesNotContain("searchSynopsis", "check Elias's background", "disclosureCondition");
+        assertThat(playerJson).contains("\"totalEvidence\":4")
+                .doesNotContain("searchSynopsis", "check Elias's background", "disclosureCondition",
+                        "\"evidence\":", "\"statement\"", "\"record\"");
     }
 
     @Test

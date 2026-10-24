@@ -1,6 +1,4 @@
-import { generatedStoryData } from "./generated-story-data";
-
-export type StoryId = "the-silent-return" | "the-meridian-echo";
+export type StoryId = string;
 export type RoleId = string;
 
 export type Role = {
@@ -11,13 +9,55 @@ export type Role = {
   opening: string;
 };
 
-export type EvidenceRule = {
+export type EvidenceFile = {
   id: string;
   title: string;
-  group: "Scene" | "Identity" | "Forensics" | "Digital" | "Records" | "Statements";
-  initial?: boolean;
-  keywords?: string[];
-  roleUnlock?: RoleId;
+  group: string;
+};
+
+export type StorySummary = {
+  id: string;
+  slug: StoryId;
+  number: number;
+  code: string;
+  title: string;
+  description: string | null;
+  locationLabel: string | null;
+  victimName: string | null;
+  incidentLocation: string | null;
+  incidentWindow: string | null;
+  characterCount: number;
+  totalEvidence: number;
+  initialEvidenceCount: number;
+};
+
+export type StoryDetail = {
+  id: string;
+  slug: StoryId;
+  number: number;
+  code: string;
+  title: string;
+  description: string | null;
+  versionId: string;
+  version: number;
+  introMarkdown: string | null;
+  dateline: string | null;
+  locationLabel: string | null;
+  victimName: string | null;
+  incidentLocation: string | null;
+  incidentWindow: string | null;
+  initialCharacterKey: string | null;
+  characters: Array<{
+    id: string;
+    key: string;
+    name: string;
+    initials: string | null;
+    type: string;
+    publicDescription: string | null;
+    openingMessage: string | null;
+    sortOrder: number;
+  }>;
+  totalEvidence: number;
 };
 
 export type Story = {
@@ -25,6 +65,9 @@ export type Story = {
   number: number;
   code: string;
   title: string;
+  versionId: string;
+  version: number;
+  introMarkdown: string;
   dateline: string;
   locationLabel: string;
   victimName: string;
@@ -32,30 +75,33 @@ export type Story = {
   window: string;
   initialRoleId: RoleId;
   roles: Role[];
-  evidence: EvidenceRule[];
+  totalEvidence: number;
 };
 
-const storyRecord = generatedStoryData as unknown as Record<StoryId, Story>;
-
-export const stories = Object.values(storyRecord).sort((left, right) => left.number - right.number);
-export const defaultStoryId: StoryId = "the-silent-return";
-
-export function isStoryId(value: unknown): value is StoryId {
-  return typeof value === "string" && value in storyRecord;
-}
-
-export function getStory(storyId: unknown): Story {
-  return storyRecord[isStoryId(storyId) ? storyId : defaultStoryId];
-}
-
-export function initialEvidenceFor(storyId: StoryId) {
-  return getStory(storyId).evidence.filter((item) => item.initial).map((item) => item.id);
-}
-
-export function findTriggeredEvidence(storyId: StoryId, text: string, discovered: string[], roleId?: RoleId) {
-  const normalized = text.toLowerCase();
-  return getStory(storyId).evidence
-    .filter((item) => !discovered.includes(item.id))
-    .filter((item) => (roleId && item.roleUnlock === roleId) || item.keywords?.some((keyword) => normalized.includes(keyword)))
-    .map((item) => item.id);
+export function toStory(detail: StoryDetail): Story {
+  if (!detail.characters.length) throw new Error("This case has no available characters.");
+  const roles = detail.characters.map((character) => ({
+    id: character.key,
+    name: character.name,
+    short: character.initials || character.name.slice(0, 2).toUpperCase(),
+    relation: character.publicDescription || character.type,
+    opening: character.openingMessage || "",
+  }));
+  return {
+    id: detail.slug,
+    number: detail.number,
+    code: detail.code,
+    title: detail.title,
+    versionId: detail.versionId,
+    version: detail.version,
+    introMarkdown: detail.introMarkdown || "",
+    dateline: detail.dateline || detail.code,
+    locationLabel: detail.locationLabel || "",
+    victimName: detail.victimName || "",
+    location: detail.incidentLocation || "",
+    window: detail.incidentWindow || "",
+    initialRoleId: roles.find((role) => role.id === detail.initialCharacterKey)?.id || roles[0].id,
+    roles,
+    totalEvidence: detail.totalEvidence,
+  };
 }

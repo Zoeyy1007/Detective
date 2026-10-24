@@ -3,8 +3,8 @@
 import { CSSProperties, FormEvent, KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { addUsageMetrics, freshUsageMetrics, type ProviderUsage, type UsageMetrics } from "../../lib/chat-memory";
-import { applyGameCommand, createGame, GameApiError, getAuthToken, getConversations, getDialogueTurnStatus, getDiscoveredEvidence, getGame, importConversations, type Conversation, type GameState } from "../../lib/game-api";
-import { defaultStoryId, getStory, initialEvidenceFor, isStoryId, type Role, type RoleId, type Story, type StoryId } from "../../lib/game-data";
+import { applyGameCommand, createGame, ensureVisitor, GameApiError, getConversations, getCsrfToken, getDialogueTurnStatus, getDiscoveredEvidence, loadPlayableCase, type Conversation, type GameState } from "../../lib/game-api";
+import { type EvidenceFile, type Role, type RoleId, type Story, type StoryId } from "../../lib/game-data";
 import { MAX_TELEMETRY_EVENTS, summarizeTelemetry, type ServerRequestTelemetry, type TelemetryEvent } from "../../lib/telemetry";
 import { EvidencePicker } from "./evidence-picker";
 
@@ -26,8 +26,7 @@ type PendingTurn = {
   presentedEvidenceKey: string | null;
 };
 const ACTIVE_STORY_KEY = "detective-active-story";
-const LEGACY_STORY_ONE_KEY = "greywick-case-gr01";
-const saveKey = (storyId: StoryId) => `detective-save-${storyId}`;
+const saveKey = (storyId: StoryId, gameId: string) => `detective-save-${storyId}:${gameId}`;
 const gameKey = (storyId: StoryId) => `detective-game-${storyId}`;
 const metricsKey = (storyId: StoryId) => `detective-metrics-${storyId}`;
 const PLAYER_NOTE_ID = "player-note";
@@ -54,6 +53,7 @@ function freshConversations(story: Story): Conversations {
 
 type SavedCase = Partial<{
   storyId: StoryId;
+  gameId: string;
   selectedRole: RoleId;
   conversations: Conversations;
   recents: RecentTab[];
@@ -89,19 +89,9 @@ function parseTelemetry(value: string | null): TelemetryEvent[] {
   }
 }
 
-function mergeConversations(story: Story, current: SavedCase | null, legacy: SavedCase | null): Conversations {
+function conversationsFromServer(story: Story, server: Conversation[], evidence: EvidenceFile[]): Conversations {
   const defaults = freshConversations(story);
-  return Object.fromEntries(story.roles.map((role) => {
-    const currentThread = current?.conversations?.[role.id];
-    const legacyThread = legacy?.conversations?.[role.id];
-    const thread = (legacyThread?.length ?? 0) > (currentThread?.length ?? 0) ? legacyThread : currentThread;
-    return [role.id, Array.isArray(thread) ? thread : defaults[role.id]];
-  }));
-}
-
-function conversationsFromServer(story: Story, server: Conversation[]): Conversations {
-  const defaults = freshConversations(story);
-  const evidenceTitles = new Map(story.evidence.map((item) => [item.id, item.title]));
+  const evidenceTitles = new Map(evidence.map((item) => [item.id, item.title]));
   for (const conversation of server) {
     if (!defaults[conversation.characterId]) continue;
     defaults[conversation.characterId] = conversation.messages.map((message) => ({
@@ -118,39 +108,57 @@ function conversationsFromServer(story: Story, server: Conversation[]): Conversa
   return defaults;
 }
 
-function preferPlayerText(current: unknown, legacy: unknown, fallback: string) {
-  const currentText = typeof current === "string" ? current : "";
-  const legacyText = typeof legacy === "string" ? legacy : "";
-  if (!currentText || currentText === fallback) return legacyText || fallback;
-  return currentText;
-}
-
-function preferUsageMetrics(current: SavedCase | null, legacy: SavedCase | null) {
-  const requests = (metrics?: UsageMetrics) => (metrics?.chat?.requests ?? 0) + (metrics?.compaction?.requests ?? 0);
-  return requests(legacy?.usageMetrics) > requests(current?.usageMetrics)
-    ? legacy?.usageMetrics
-    : current?.usageMetrics ?? legacy?.usageMetrics;
-}
-
 function addRecent(items: RecentTab[], next: RecentTab) {
   return [next, ...items.filter((item) => !(item.kind === next.kind && item.id === next.id))].slice(0, 7);
 }
 
+function initialRecents(story: Story): RecentTab[] {
+  return story.roles.filter((role) => role.id === story.initialRoleId || role.id === "case-assistant")
+    .map((role) => ({ kind: "role", id: role.id }));
+}
+
+type LoadedCase = Awaited<ReturnType<typeof loadPlayableCase>>;
+
 export default function Home() {
+  const [loaded, setLoaded] = useState<LoadedCase | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!getAuthToken()) window.location.replace("/");
-  }, []);
-  const defaultStory = getStory(defaultStoryId);
-  const [selectedStoryId, setSelectedStoryId] = useState<StoryId>(defaultStoryId);
-  const [selectedRole, setSelectedRole] = useState<RoleId>(defaultStory.initialRoleId);
-  const [conversations, setConversations] = useState<Conversations>(() => freshConversations(defaultStory));
-  const [discovered, setDiscovered] = useState<string[]>(() => initialEvidenceFor(defaultStoryId));
+    let cancelled = false;
+    void (async () => {
+      await ensureVisitor();
+      const params = new URLSearchParams(window.location.search);
+      const slug = params.get("story") || localStorage.getItem(ACTIVE_STORY_KEY);
+      const preferred = params.get("game") || (slug ? localStorage.getItem(gameKey(slug)) : null);
+      const next = await loadPlayableCase(slug, preferred);
+      if (!cancelled) {
+        localStorage.setItem(gameKey(next.story.id), next.game.id);
+        setLoaded(next);
+      }
+    })().catch((reason) => {
+      if (!cancelled) setError(reason instanceof Error ? reason.message : "Could not open this case.");
+    });
+    return () => { cancelled = true; };
+  }, [attempt]);
+
+  if (!loaded) return <main className="login-shell"><div className="portal-loading">
+    {error ? <><p role="alert">{error}</p><button onClick={() => { setError(""); setAttempt((value) => value + 1); }}>Retry</button><Link href="/">Return to case library</Link></> : <><span />Opening the case terminal…</>}
+  </div></main>;
+  return <CaseWorkspace key={loaded.game.id} initial={loaded} />;
+}
+
+function CaseWorkspace({ initial }: { initial: LoadedCase }) {
+  const story = initial.story;
+  const selectedStoryId = story.id;
+  const [selectedRole, setSelectedRole] = useState<RoleId>(story.initialRoleId);
+  const [evidenceRules, setEvidenceRules] = useState<EvidenceFile[]>(() => initial.evidence.map((item) => ({
+    id: item.evidenceId, title: item.title, group: item.category === "TESTIMONY" ? "Statements" : item.type || "Records",
+  })));
+  const [conversations, setConversations] = useState<Conversations>(() => conversationsFromServer(story, initial.conversations, evidenceRules));
+  const [discovered, setDiscovered] = useState<string[]>(initial.game.unlockedEvidence);
   const [selectedEvidence, setSelectedEvidence] = useState<string | null>(null);
   const [selectedPresentationKey, setSelectedPresentationKey] = useState<string | null>(null);
-  const [recents, setRecents] = useState<RecentTab[]>([
-    { kind: "role", id: defaultStory.initialRoleId },
-    { kind: "role", id: "case-assistant" },
-  ]);
+  const [recents, setRecents] = useState<RecentTab[]>(() => initialRecents(story));
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -163,12 +171,12 @@ export default function Home() {
   const [noteContent, setNoteContent] = useState(DEFAULT_NOTE);
   const [noteMode, setNoteMode] = useState<"edit" | "preview">("edit");
   const [filePaneWidth, setFilePaneWidth] = useState(440);
-  const [caseSolved, setCaseSolved] = useState(false);
-  const [archiveUnlocked, setArchiveUnlocked] = useState(false);
+  const [caseSolved, setCaseSolved] = useState(initial.game.caseSolved);
+  const [archiveUnlocked, setArchiveUnlocked] = useState(initial.game.archiveUnlocked);
   const [earlySolveReleased, setEarlySolveReleased] = useState(0);
   const [achievementDismissed, setAchievementDismissed] = useState(false);
-  const [gameId, setGameId] = useState<string | null>(null);
-  const [evidenceContents, setEvidenceContents] = useState<Record<string, string>>({});
+  const [gameId, setGameId] = useState<string>(initial.game.id);
+  const [evidenceContents, setEvidenceContents] = useState<Record<string, string>>(() => Object.fromEntries(initial.evidence.map((item) => [item.evidenceId, item.contentMarkdown || ""])));
   const [usageMetrics, setUsageMetrics] = useState<UsageMetrics>(freshUsageMetrics);
   const [telemetryEvents, setTelemetryEvents] = useState<TelemetryEvent[]>([]);
   const [metricsOpen, setMetricsOpen] = useState(false);
@@ -176,10 +184,8 @@ export default function Home() {
   const workbench = useRef<HTMLElement>(null);
   const [pendingTurn, setPendingTurn] = useState<PendingTurn | null>(null);
 
-  const story = getStory(selectedStoryId);
   const roles = story.roles;
-  const evidenceRules = story.evidence;
-  const archiveUnlockThreshold = Math.ceil(evidenceRules.length * 0.6);
+  const archiveUnlockThreshold = initial.game.unlockThreshold;
   const role = roles.find((item) => item.id === selectedRole) ?? roles[0];
   const roleMessages = conversations[selectedRole] ?? EMPTY_MESSAGES;
   const availablePresentationEvidence = evidenceRules
@@ -198,21 +204,21 @@ export default function Home() {
 
   const applyProgress = useCallback((data: GameState, notify = true) => {
     if (data.storyId !== selectedStoryId) return;
-    const activeEvidence = getStory(selectedStoryId).evidence;
+    const activeEvidence = evidenceRules;
     setDiscovered(data.unlockedEvidence);
     setArchiveUnlocked(data.archiveUnlocked);
     setCaseSolved((current) => {
       if (data.caseSolved && !current) {
-        setEarlySolveReleased(activeEvidence.length - data.unlockedEvidence.length);
+        setEarlySolveReleased(data.totalEvidence - data.unlockedEvidence.length);
         setAchievementDismissed(false);
       }
       return data.caseSolved;
     });
     if (notify && data.newlyUnlocked?.length) {
       const first = activeEvidence.find((item) => item.id === data.newlyUnlocked![0]);
-      setToast(data.newlyUnlocked.length === 1 ? `New evidence found: ${first?.title}` : `${data.newlyUnlocked.length} new evidence files found`);
+      setToast(data.newlyUnlocked.length === 1 ? `New evidence found: ${first?.title || data.newlyUnlocked[0]}` : `${data.newlyUnlocked.length} new evidence files found`);
     }
-  }, [selectedStoryId]);
+  }, [selectedStoryId, evidenceRules]);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 900px)");
@@ -220,29 +226,22 @@ export default function Home() {
     update();
     media.addEventListener("change", update);
 
-    const hydrationTimer = window.setTimeout(() => {
-      const requestedStoryId = new URLSearchParams(window.location.search).get("story");
-      const activeStoryId = localStorage.getItem(ACTIVE_STORY_KEY);
-      const hydratedStory = getStory(isStoryId(requestedStoryId) ? requestedStoryId : isStoryId(activeStoryId) ? activeStoryId : defaultStoryId);
-      const hydratedInitialEvidence = initialEvidenceFor(hydratedStory.id);
-      setSelectedStoryId(hydratedStory.id);
-      setSelectedRole(hydratedStory.initialRoleId);
-      setConversations(freshConversations(hydratedStory));
-      setDiscovered(hydratedInitialEvidence);
-      setRecents([{ kind: "role", id: hydratedStory.initialRoleId }, { kind: "role", id: "case-assistant" }]);
-      setTelemetryEvents(parseTelemetry(localStorage.getItem(metricsKey(hydratedStory.id))));
-      const currentState = parseSave(localStorage.getItem(saveKey(hydratedStory.id)));
-      const legacyState = hydratedStory.id === "the-silent-return" ? parseSave(localStorage.getItem(LEGACY_STORY_ONE_KEY)) : null;
-      const state = currentState ?? legacyState;
+    const hydrationTimer = window.setTimeout(() => { void (async () => {
+      const hydratedStory = story;
+      setTelemetryEvents(parseTelemetry(localStorage.getItem(metricsKey(story.id))));
+      const cached = parseSave(localStorage.getItem(saveKey(story.id, gameId)));
+      const currentState = cached?.gameId === initial.game.id ? cached : null;
+      const state = currentState;
       if (state) {
         try {
           if (state.selectedRole && hydratedStory.roles.some((item) => item.id === state.selectedRole)) setSelectedRole(state.selectedRole);
-          setConversations(mergeConversations(hydratedStory, currentState, legacyState));
-          if (state.recents) setRecents(state.recents);
-          if (state.selectedEvidence && (state.selectedEvidence === PLAYER_NOTE_ID || hydratedStory.evidence.some((item) => item.id === state.selectedEvidence))) setSelectedEvidence(state.selectedEvidence);
+          if (state.recents) setRecents(state.recents.filter((tab) => tab.kind === "role"
+            ? story.roles.some((item) => item.id === tab.id)
+            : tab.id === PLAYER_NOTE_ID || initial.evidence.some((item) => item.evidenceId === tab.id)));
+          if (state.selectedEvidence && (state.selectedEvidence === PLAYER_NOTE_ID || initial.evidence.some((item) => item.evidenceId === state.selectedEvidence))) setSelectedEvidence(state.selectedEvidence);
           if (state.activeView === "chat" || state.activeView === "file") setActiveView(state.activeView);
-          setDraft(typeof currentState?.draft === "string" ? currentState.draft : preferPlayerText(undefined, legacyState?.draft, ""));
-          setNoteContent(preferPlayerText(currentState?.noteContent, legacyState?.noteContent, DEFAULT_NOTE));
+          setDraft(typeof state.draft === "string" ? state.draft : "");
+          setNoteContent(typeof state.noteContent === "string" ? state.noteContent : DEFAULT_NOTE);
           if (state.noteMode === "edit" || state.noteMode === "preview") setNoteMode(state.noteMode);
           if (typeof state.filePaneWidth === "number" && Number.isFinite(state.filePaneWidth)) setFilePaneWidth(Math.max(280, state.filePaneWidth));
           setEarlySolveReleased(typeof state.earlySolveReleased === "number" ? state.earlySolveReleased : 0);
@@ -251,17 +250,17 @@ export default function Home() {
             setPendingTurn(state.pendingTurn);
             if (!currentState?.draft) setDraft(state.pendingTurn.message);
           }
-          const restoredUsage = preferUsageMetrics(currentState, legacyState);
+          const restoredUsage = state.usageMetrics;
           if (restoredUsage && typeof restoredUsage === "object") setUsageMetrics(restoredUsage);
         } catch { /* Start a clean local case if saved state is invalid. */ }
       }
       setHydrated(true);
-    }, 0);
+    })().catch((reason) => setToast(reason instanceof Error ? reason.message : "Could not restore the workspace.")); }, 0);
     return () => {
       window.clearTimeout(hydrationTimer);
       media.removeEventListener("change", update);
     };
-  }, []);
+  }, [story, initial.game.id, initial.evidence, gameId]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -269,78 +268,50 @@ export default function Home() {
   }, [hydrated, story.id, telemetryEvents]);
 
   useEffect(() => {
-    if (!hydrated || gameId) return;
+    if (!hydrated || sending || !pendingTurn || pendingTurn.gameId !== gameId) return;
     let cancelled = false;
-    void (async () => {
-      const savedGameId = localStorage.getItem(gameKey(story.id));
-      let game: GameState | null = null;
-      if (savedGameId) {
-        try {
-          game = await getGame(savedGameId);
-          if (game.storyId !== story.id) {
-            localStorage.removeItem(gameKey(story.id));
-            game = null;
-          }
-        } catch (error) {
-          if (!(error instanceof GameApiError) || error.status !== 404) throw error;
-          localStorage.removeItem(gameKey(story.id));
-        }
-      }
-      game ??= await createGame(story.id);
+    void getDialogueTurnStatus(gameId, pendingTurn.clientTurnId).then(async (turn) => {
       if (cancelled) return;
-      localStorage.setItem(gameKey(story.id), game.id);
-      applyProgress(game, false);
-      let persistedConversations = await getConversations(game.id);
-      if (!persistedConversations.length) {
-        persistedConversations = await importConversations(game.id, Object.entries(conversations).map(([characterId, messages]) => ({
-          characterId,
-          messages: messages.filter((message) => message.sender !== "system").map((message) => ({
-            role: message.sender === "player" ? "user" as const : "assistant" as const,
-            content: message.text,
-          })),
-        })));
-      }
-      if (!cancelled) {
-        if (pendingTurn?.gameId === game.id) {
-          try {
-            const turn = await getDialogueTurnStatus(game.id, pendingTurn.clientTurnId);
-            if (turn.status === "COMPLETED") {
-              setPendingTurn(null);
-            } else if (turn.status === "FAILED") {
-              setDraft(pendingTurn.message);
-            } else {
-              setToast("Your previous question is still being processed.");
-            }
-          } catch (error) {
-            if (error instanceof GameApiError && error.status === 404) {
-              setPendingTurn(null);
-            } else {
-              setToast(`Turn status unavailable: ${error instanceof Error ? error.message : "Unknown error"}`);
-            }
-          }
+      if (turn.status === "COMPLETED") {
+        const persisted = await getConversations(gameId);
+        if (!cancelled) {
+          setPendingTurn(null);
+          setConversations(conversationsFromServer(story, persisted, evidenceRules));
         }
-        setGameId(game.id);
-        setConversations(conversationsFromServer(story, persistedConversations));
+      } else if (turn.status === "FAILED") {
+        setDraft(pendingTurn.message);
+      } else {
+        setToast("Your previous question is still being processed.");
       }
-    })().catch((error) => setToast(`Archive locked: ${error instanceof Error ? error.message : "Game session could not be initialized."}`));
+    }).catch((reason) => {
+      if (cancelled) return;
+      if (reason instanceof GameApiError && reason.status === 404) setPendingTurn(null);
+      else setToast(reason instanceof Error ? reason.message : "Turn status unavailable.");
+    });
     return () => { cancelled = true; };
-  }, [hydrated, gameId, story, conversations, applyProgress, pendingTurn]);
-
-  useEffect(() => {
-    if (!hydrated || !gameId || !selectedRule || evidenceContents[selectedRule.id]) return;
-    void getDiscoveredEvidence(gameId).then((items) => {
-      setEvidenceContents((current) => ({
-        ...current,
-        ...Object.fromEntries(items.map((item) => [item.evidenceId, item.contentMarkdown || ""])),
-      }));
-    }).catch((error) => setToast(`Archive locked: ${error instanceof Error ? error.message : "Evidence could not be loaded."}`));
-  }, [hydrated, gameId, selectedRule, evidenceContents]);
+  }, [hydrated, sending, gameId, pendingTurn, story, evidenceRules]);
 
   useEffect(() => {
     if (!hydrated) return;
-    const save = () => localStorage.setItem(saveKey(story.id), JSON.stringify({
+    let cancelled = false;
+    void getDiscoveredEvidence(gameId).then((items) => {
+      if (cancelled) return;
+      setEvidenceRules(items.map((item) => ({
+        id: item.evidenceId, title: item.title, group: item.category === "TESTIMONY" ? "Statements" : item.type || "Records",
+      })));
+      setEvidenceContents(Object.fromEntries(items.map((item) => [item.evidenceId, item.contentMarkdown || ""])));
+    }).catch((reason) => {
+      if (!cancelled) setToast(reason instanceof Error ? reason.message : "Evidence could not be loaded.");
+    });
+    return () => { cancelled = true; };
+  }, [hydrated, gameId, discovered]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const save = () => localStorage.setItem(saveKey(story.id, gameId), JSON.stringify({
       version: 7,
       storyId: story.id,
+      gameId,
       savedAt: new Date().toISOString(),
       selectedRole,
       conversations,
@@ -365,7 +336,7 @@ export default function Home() {
       window.removeEventListener("beforeunload", save);
       document.removeEventListener("visibilitychange", saveWhenHidden);
     };
-  }, [hydrated, story.id, selectedRole, conversations, recents, selectedEvidence, activeView, draft, noteContent, noteMode, filePaneWidth, earlySolveReleased, achievementDismissed, usageMetrics, pendingTurn]);
+  }, [hydrated, gameId, story.id, selectedRole, conversations, recents, selectedEvidence, activeView, draft, noteContent, noteMode, filePaneWidth, earlySolveReleased, achievementDismissed, usageMetrics, pendingTurn]);
 
   useEffect(() => {
     messagesEnd.current?.scrollIntoView({ behavior: "smooth" });
@@ -389,7 +360,7 @@ export default function Home() {
       const released = data.unlockedEvidence.length - discovered.length;
       applyProgress(data, false);
       if (!data.archiveUnlocked) {
-        setToast(`Archive locked: You can unlock all evidence after you find ${data.unlockThreshold} of ${evidenceRules.length} evidence files. You currently have ${data.unlockedEvidence.length}.`);
+        setToast(`Archive locked: You can unlock all evidence after you find ${data.unlockThreshold} of ${story.totalEvidence} evidence files. You currently have ${data.unlockedEvidence.length}.`);
       } else {
         setToast(`Archive unlocked: ${released} sealed evidence ${released === 1 ? "file is" : "files are"} now available.`);
       }
@@ -399,6 +370,7 @@ export default function Home() {
   }
 
   function openRole(id: RoleId) {
+    if (!roles.some((item) => item.id === id)) return;
     if (id !== selectedRole) setSelectedPresentationKey(null);
     setSelectedRole(id);
     setActiveView("chat");
@@ -465,12 +437,13 @@ export default function Home() {
     const requestBody = JSON.stringify(payload);
     const started = monotonicMilliseconds();
     try {
-      const token = getAuthToken();
+      const csrfToken = await getCsrfToken();
       const response = await fetch(path, {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          "X-XSRF-TOKEN": csrfToken,
         },
         body: requestBody,
       });
@@ -619,7 +592,7 @@ export default function Home() {
       setDemoMode(Boolean(data.demo));
       const agentMessage: Message = { id: makeId(), sender: "agent", text: data.reply, time: now() };
       const newlySolved = Boolean(data.caseSolved && !caseSolved);
-      const released = newlySolved ? evidenceRules.length - (data.unlockedEvidence?.length ?? discovered.length) : 0;
+      const released = newlySolved ? story.totalEvidence - (data.unlockedEvidence?.length ?? discovered.length) : 0;
       const solvedMessage: Message | null = newlySolved
         ? { id: makeId(), sender: "system", text: `CASE SOLVED — A first-person confession has been verified. You may now unlock the remaining ${released} sealed evidence ${released === 1 ? "file" : "files"} from the archive button.`, time: now() }
         : null;
@@ -657,7 +630,7 @@ export default function Home() {
     setSelectedRole(story.initialRoleId);
     setSelectedEvidence(null);
     setSelectedPresentationKey(null);
-    setRecents([{ kind: "role", id: story.initialRoleId }, { kind: "role", id: "case-assistant" }]);
+    setRecents(initialRecents(story));
     setActiveView("chat");
     setNoteContent(DEFAULT_NOTE);
     setNoteMode("edit");
@@ -666,8 +639,8 @@ export default function Home() {
     setAchievementDismissed(false);
     setEvidenceContents({});
     setUsageMetrics(freshUsageMetrics());
-    localStorage.removeItem(saveKey(story.id));
-    if (story.id === "the-silent-return") localStorage.removeItem(LEGACY_STORY_ONE_KEY);
+    localStorage.removeItem(saveKey(story.id, gameId));
+    window.location.assign(`/case?story=${encodeURIComponent(story.id)}`);
   }
 
   return (
@@ -681,7 +654,7 @@ export default function Home() {
         {caseSolved
           ? <button className="case-status solved" onClick={() => setAchievementDismissed(false)} title="View case achievement"><i /> CASE SOLVED {archiveUnlocked ? "· ARCHIVE RELEASED" : "· ARCHIVE READY"}</button>
           : <div className="case-status"><i /> {demoMode ? "DEMO AGENTS · AUTO-SAVED" : "CASE ACTIVE · AUTO-SAVED"}</div>}
-        <button className={`archive-unlock-button ${archiveUnlocked ? "unlocked" : caseSolved || discovered.length >= archiveUnlockThreshold ? "ready" : ""}`} onClick={unlockArchive} disabled={archiveUnlocked} title={archiveUnlocked ? "All evidence is available" : caseSolved ? "Unlock all remaining evidence" : `Unlock after finding ${archiveUnlockThreshold} of ${evidenceRules.length} evidence files`}>
+        <button className={`archive-unlock-button ${archiveUnlocked ? "unlocked" : caseSolved || discovered.length >= archiveUnlockThreshold ? "ready" : ""}`} onClick={unlockArchive} disabled={archiveUnlocked} title={archiveUnlocked ? "All evidence is available" : caseSolved ? "Unlock all remaining evidence" : `Unlock after finding ${archiveUnlockThreshold} of ${story.totalEvidence} evidence files`}>
           <span aria-hidden="true">{archiveUnlocked ? "✓" : "⌁"}</span> {archiveUnlocked ? "ARCHIVE OPEN" : "UNLOCK ARCHIVE"}
         </button>
       </header>
@@ -702,7 +675,7 @@ export default function Home() {
             </button>
           );
         })}
-        <button className="new-tab" aria-label="Open case assistant" onClick={() => openRole("case-assistant")}>＋</button>
+        {roles.some((item) => item.id === "case-assistant") && <button className="new-tab" aria-label="Open case assistant" onClick={() => openRole("case-assistant")}>＋</button>}
       </nav>
 
       <section className="workbench" ref={workbench} style={{ "--file-pane-width": `${filePaneWidth}px` } as CSSProperties}>
@@ -723,7 +696,7 @@ export default function Home() {
               <span className="file-icon note-icon">✎</span><span><b>Investigator Note.md</b><small>Markdown · auto-saved</small></span>
             </button>
           </div>
-          <div className="rail-footer"><span>{story.code}</span><span>{discovered.length} / {evidenceRules.length} FOUND</span></div>
+          <div className="rail-footer"><span>{story.code}</span><span>{discovered.length} / {story.totalEvidence} FOUND</span></div>
         </aside>
 
         {compact && activeView === "file" && selectedFile ? (
@@ -742,6 +715,7 @@ export default function Home() {
             <h2>Pin a file beside the interview.</h2>
             <span>Open discovered evidence from the left rail. Records stay visible while you question a witness, so contradictions are easier to catch.</span>
             <div className="note-rule" />
+            <div className="case-introduction">{story.introMarkdown && <MarkdownDocument content={story.introMarkdown} />}</div>
             <dl><div><dt>Victim</dt><dd>{story.victimName}</dd></div><div><dt>Location</dt><dd>{story.location}</dd></div><div><dt>Window</dt><dd>{story.window}</dd></div></dl>
             <button className="reset-button" onClick={resetCase}>Reset local case</button>
           </aside>
@@ -791,7 +765,7 @@ export default function Home() {
           <p>ACHIEVEMENT UNLOCKED</p>
           <h2 id="achievement-title">{earlySolveReleased > 0 ? "Early Resolution" : "Case Closed"}</h2>
           <span>A verified first-person confession closed case {story.code}{earlySolveReleased > 0 ? ` with ${earlySolveReleased} evidence files still sealed` : ""}. You may choose when to release the complete archive.</span>
-          <dl><div><dt>Resolution</dt><dd>Confession verified</dd></div><div><dt>Archive</dt><dd>{archiveUnlocked ? `${evidenceRules.length} / ${evidenceRules.length} released` : "Eligible to unlock"}</dd></div></dl>
+          <dl><div><dt>Resolution</dt><dd>Confession verified</dd></div><div><dt>Archive</dt><dd>{archiveUnlocked ? `${story.totalEvidence} / ${story.totalEvidence} released` : "Eligible to unlock"}</dd></div></dl>
           <button onClick={() => setAchievementDismissed(true)}>{archiveUnlocked ? "Review released archive" : "Continue investigation"}</button>
         </section>
       </div>}
