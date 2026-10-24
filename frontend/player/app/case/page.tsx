@@ -3,7 +3,7 @@
 import { CSSProperties, FormEvent, KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { addUsageMetrics, freshUsageMetrics, type ProviderUsage, type UsageMetrics } from "../../lib/chat-memory";
-import { applyGameCommand, createGame, GameApiError, getAuthToken, getConversations, getDialogueTurnStatus, getDiscoveredEvidence, getGame, importConversations, type Conversation, type GameState } from "../../lib/game-api";
+import { applyGameCommand, createGame, ensureVisitor, GameApiError, getConversations, getCsrfToken, getDialogueTurnStatus, getDiscoveredEvidence, getGame, importConversations, listGames, type Conversation, type GameState } from "../../lib/game-api";
 import { defaultStoryId, getStory, initialEvidenceFor, isStoryId, type Role, type RoleId, type Story, type StoryId } from "../../lib/game-data";
 import { MAX_TELEMETRY_EVENTS, summarizeTelemetry, type ServerRequestTelemetry, type TelemetryEvent } from "../../lib/telemetry";
 import { EvidencePicker } from "./evidence-picker";
@@ -137,9 +137,6 @@ function addRecent(items: RecentTab[], next: RecentTab) {
 }
 
 export default function Home() {
-  useEffect(() => {
-    if (!getAuthToken()) window.location.replace("/");
-  }, []);
   const defaultStory = getStory(defaultStoryId);
   const [selectedStoryId, setSelectedStoryId] = useState<StoryId>(defaultStoryId);
   const [selectedRole, setSelectedRole] = useState<RoleId>(defaultStory.initialRoleId);
@@ -220,7 +217,8 @@ export default function Home() {
     update();
     media.addEventListener("change", update);
 
-    const hydrationTimer = window.setTimeout(() => {
+    const hydrationTimer = window.setTimeout(() => { void (async () => {
+      await ensureVisitor();
       const requestedStoryId = new URLSearchParams(window.location.search).get("story");
       const activeStoryId = localStorage.getItem(ACTIVE_STORY_KEY);
       const hydratedStory = getStory(isStoryId(requestedStoryId) ? requestedStoryId : isStoryId(activeStoryId) ? activeStoryId : defaultStoryId);
@@ -256,7 +254,7 @@ export default function Home() {
         } catch { /* Start a clean local case if saved state is invalid. */ }
       }
       setHydrated(true);
-    }, 0);
+    })().catch(() => window.location.replace("/")); }, 0);
     return () => {
       window.clearTimeout(hydrationTimer);
       media.removeEventListener("change", update);
@@ -285,6 +283,11 @@ export default function Home() {
           if (!(error instanceof GameApiError) || error.status !== 404) throw error;
           localStorage.removeItem(gameKey(story.id));
         }
+      }
+      if (!game) {
+        game = (await listGames()).find((candidate) => (
+          candidate.storyId === story.id && candidate.status !== "ABANDONED"
+        )) ?? null;
       }
       game ??= await createGame(story.id);
       if (cancelled) return;
@@ -465,12 +468,13 @@ export default function Home() {
     const requestBody = JSON.stringify(payload);
     const started = monotonicMilliseconds();
     try {
-      const token = getAuthToken();
+      const csrfToken = await getCsrfToken();
       const response = await fetch(path, {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          "X-XSRF-TOKEN": csrfToken,
         },
         body: requestBody,
       });

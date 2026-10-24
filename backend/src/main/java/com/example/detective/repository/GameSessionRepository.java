@@ -2,6 +2,7 @@ package com.example.detective.repository;
 
 import com.example.detective.model.GameSession;
 import jakarta.persistence.LockModeType;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -19,4 +20,6 @@ public interface GameSessionRepository extends JpaRepository<GameSession, UUID> 
     Optional<GameSession> findByIdAndPlayer_Id(UUID id, UUID playerId);
 
     Optional<GameSession> findByPlayer_IdAndClientRequestId(UUID playerId, UUID clientRequestId);
+
+    List<GameSession> findAllByPlayer_IdOrderByUpdatedAtDesc(UUID playerId);
 }

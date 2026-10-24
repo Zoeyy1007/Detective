@@ -140,6 +140,13 @@ public class GameSessionService {
     }
 
     @Transactional(readOnly = true)
+    public List<GameStateResponse> listGames(UUID playerId) {
+        return gameSessionRepository.findAllByPlayer_IdOrderByUpdatedAtDesc(playerId).stream()
+                .map(session -> toState(session, List.of()))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public GameStateResponse getGame(UUID gameId, UUID playerId) {
         return toState(findSession(gameId, playerId), List.of());
     }

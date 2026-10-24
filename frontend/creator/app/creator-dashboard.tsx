@@ -171,7 +171,7 @@ export function CreatorDashboard({ user, onLogout }: { user: AuthUser; onLogout:
         {document && document.owned && draft && <button className="secondary" disabled={busy} onClick={save}>Save draft</button>}
         {document && document.owned && draft && <button className="primary" disabled={busy} onClick={publish}>Publish version</button>}
         {user.backstageAdmin && <Link className="backstage-link" href="/backstage">Backstage</Link>}
-        <button className="account-button" title={user.email} onClick={async () => { await logout(); onLogout(); }}>{user.displayName}<span>Sign out</span></button>
+        <button className="account-button" title={user.email || undefined} onClick={async () => { await logout(); onLogout(); }}>{user.displayName}<span>Sign out</span></button>
       </div></header>
 
       {document ? <>

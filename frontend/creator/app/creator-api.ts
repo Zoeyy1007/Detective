@@ -68,14 +68,14 @@ export type StoryDocument = {
 };
 
 const baseUrl = (process.env.NEXT_PUBLIC_BACKEND_API_URL || 'http://localhost:8080').replace(/\/+$/, '');
-const tokenKey = 'detective-auth-token';
+let csrfTokenPromise: Promise<string> | null = null;
 
 export type AuthUser = {
-  userId: string; email: string; displayName: string; creatorActivated: boolean; backstageAdmin: boolean;
+  userId: string; email: string | null; displayName: string; guest: boolean; creatorActivated: boolean; backstageAdmin: boolean;
 };
 
 export type BackstageUser = {
-  id: string; email: string; displayName: string; creatorActivated: boolean;
+  id: string; email: string | null; displayName: string; creatorActivated: boolean;
   backstageAdmin: boolean; accountEnabled: boolean; createdAt: string;
 };
 
@@ -86,38 +86,41 @@ export type BackstageMetrics = {
     cacheWriteTokens: number; averageAttemptMs: number | null; averageProviderMs: number | null;
   };
   games: Array<{
-    gameId: string; storyTitle: string; playerEmail: string; status: string; startedAt: string;
+    gameId: string; storyTitle: string; playerEmail: string | null; status: string; startedAt: string;
     dialogueCalls: number; failedAttempts: number; promptTokens: number;
     completionTokens: number; cachedInputTokens: number;
     averageAttemptMs: number | null; averageProviderMs: number | null;
   }>;
   dialogues: Array<{
-    turnId: string; gameId: string; storyTitle: string; playerEmail: string; characterName: string;
+    turnId: string; gameId: string; storyTitle: string; playerEmail: string | null; characterName: string;
     status: string; model: string | null; startedAt: string; promptTokens: number;
     completionTokens: number; cachedInputTokens: number; attemptMs: number | null;
     providerMs: number | null; retrievalMs: number | null;
   }>;
 };
 
-export function getAuthToken() {
-  return typeof window === 'undefined' ? null : window.localStorage.getItem(tokenKey);
-}
-
-export function clearAuthToken() {
-  if (typeof window !== 'undefined') window.localStorage.removeItem(tokenKey);
+async function getCsrfToken() {
+  csrfTokenPromise ??= fetch(`${baseUrl}/api/auth/csrf`, { credentials: 'include' })
+    .then(async (response) => {
+      if (!response.ok) throw new Error('Could not initialize browser security.');
+      return (await response.json() as { token: string }).token;
+    })
+    .catch((error) => { csrfTokenPromise = null; throw error; });
+  return csrfTokenPromise;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = getAuthToken();
+  const method = (init?.method || 'GET').toUpperCase();
+  const csrfToken = method === 'GET' || method === 'HEAD' || method === 'OPTIONS' ? null : await getCsrfToken();
   const response = await fetch(`${baseUrl}${path}`, {
     ...init,
+    credentials: 'include',
     headers: {
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(csrfToken ? { 'X-XSRF-TOKEN': csrfToken } : {}),
       ...init?.headers,
     },
   });
-  if (response.status === 401) clearAuthToken();
   const text = await response.text();
   const body = (text ? JSON.parse(text) : undefined) as T & { message?: string; error?: string };
   if (!response.ok) throw new Error(body.message || body.error || `Creator API returned HTTP ${response.status}.`);
@@ -125,21 +128,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export async function login(email: string, password: string): Promise<AuthUser> {
-  const response = await fetch(`${baseUrl}/api/auth/login`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+  return request<AuthUser>('/api/auth/login', {
+    method: 'POST',
     body: JSON.stringify({ email, password, portal: 'CREATOR' }),
   });
-  const body = await response.json() as AuthUser & { token?: string; message?: string; error?: string };
-  if (!response.ok || !body.token) throw new Error(body.message || body.error || 'Could not sign in.');
-  window.localStorage.setItem(tokenKey, body.token);
-  return body;
 }
 
 export const currentUser = () => request<AuthUser>('/api/auth/me');
 
 export async function logout() {
-  try { await request<void>('/api/auth/logout', { method: 'POST' }); } catch { /* clear locally */ }
-  clearAuthToken();
+  await request<void>('/api/auth/logout', { method: 'POST' });
 }
 
 export const creatorApi = {

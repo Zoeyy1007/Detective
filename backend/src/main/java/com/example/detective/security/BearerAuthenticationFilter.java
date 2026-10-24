@@ -17,18 +17,24 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 public class BearerAuthenticationFilter extends OncePerRequestFilter {
     private final AuthService authService;
+    private final SessionCookieService cookies;
 
-    public BearerAuthenticationFilter(AuthService authService) {
+    public BearerAuthenticationFilter(AuthService authService, SessionCookieService cookies) {
         this.authService = authService;
+        this.cookies = cookies;
     }
 
     @Override
     protected void doFilterInternal(
             HttpServletRequest request, HttpServletResponse response, FilterChain filterChain
     ) throws ServletException, IOException {
+        String rawToken = cookies.read(request);
         String header = request.getHeader("Authorization");
-        if (header != null && header.startsWith("Bearer ")) {
-            AuthenticatedUser user = authService.authenticate(header.substring(7).trim());
+        if ((rawToken == null || rawToken.isBlank()) && header != null && header.startsWith("Bearer ")) {
+            rawToken = header.substring(7).trim();
+        }
+        if (rawToken != null && !rawToken.isBlank()) {
+            AuthenticatedUser user = authService.authenticate(rawToken);
             if (user != null) {
                 List<SimpleGrantedAuthority> authorities = new ArrayList<>();
                 authorities.add(new SimpleGrantedAuthority("ROLE_PLAYER"));

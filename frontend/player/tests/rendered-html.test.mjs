@@ -75,10 +75,14 @@ test("delegates game state, chat, prompt construction, and conversation memory t
   assert.match(gameApi, /clientTurnId/);
   assert.match(gameApi, /\/api\/auth\/register/);
   assert.match(loginPage, /Create an account/);
+  assert.match(gameApi, /\/api\/auth\/visitor/);
+  assert.match(gameApi, /credentials: "include"/);
+  assert.match(gameApi, /X-XSRF-TOKEN/);
+  assert.match(gameApi, /request<GameState\[]>\("\/api\/games"\)/);
   assert.match(casePage, /pendingTurn/);
   assert.match(casePage, /getDialogueTurnStatus/);
-  assert.match(casePage, /Authorization: `Bearer \$\{token\}`/);
-  assert.match(chatRoute, /request\.headers\.get\("authorization"\)/);
+  assert.doesNotMatch(gameApi, /localStorage\.setItem\(tokenKey/);
+  assert.match(chatRoute, /request\.headers\.get\("cookie"\)/);
   assert.match(chatRoute, /shouldCompact: result\.shouldCompact/);
   assert.doesNotMatch(gameApi, /clientTurnId\?: string/);
   assert.doesNotMatch(`${casePage}${chatRoute}${envExample}`, /OPENAI_API_KEY|LLM_API_KEY|generated-agent-prompts|promptMarkdown/);
