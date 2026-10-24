@@ -53,14 +53,20 @@ GET   /api/backstage/metrics
 
 ```text
 GET  /api/health
+GET  /api/auth/csrf
 POST /api/auth/register
 POST /api/auth/login
+POST /api/auth/visitor
 GET  /api/auth/me
 POST /api/auth/logout
+POST /api/auth/password/forgot
+POST /api/auth/password/reset
 GET  /api/stories
 GET  /api/stories/{slug}
 POST /api/games
+GET  /api/games
 GET  /api/games/{gameId}
+GET  /api/games/{gameId}/story
 POST /api/games/{gameId}/commands
 GET  /api/games/{gameId}/evidence
 GET  /api/games/{gameId}/conversations
@@ -70,9 +76,36 @@ GET  /api/games/{gameId}/characters/{characterId}/messages
 POST /api/games/{gameId}/characters/{characterId}/messages
 ```
 
-Registration creates an enabled player account, hashes its password with BCrypt, and returns a new
-database-backed bearer session. It never grants creator access; `creator_activated` must be managed
+The visitor endpoint creates a guest identity and database-backed cookie session. Registration upgrades
+the current guest in place when present, hashes new passwords with Argon2id, and rotates the session.
+Existing BCrypt hashes remain accepted during migration. Registration never grants creator access; `creator_activated` must be managed
 separately.
+
+The published library is loaded dynamically from `GET /api/stories`. Story summaries include safe
+description/location metadata and evidence counts; story details include the introduction and available
+characters. Neither endpoint exposes an evidence catalogue, discovery configuration, or solution data.
+`GET /api/games/{gameId}/story` checks ownership and returns the version attached to that game rather than
+the latest publication. Titles and descriptions are snapshotted at publication, so later draft edits
+cannot change player-visible metadata for published cases. Discovered files are loaded separately from
+`GET /api/games/{gameId}/evidence`.
+
+## Integrated migration history
+
+The integration baseline retains the evidence branch's migrations through `V29` unchanged. The local
+application database inspected during integration had this history, including
+`V27__add_state_interview_conditions.sql`. Visitor authentication is added as
+`V30__add_guest_accounts_and_password_resets.sql`; `V31` adds published title/description snapshots.
+Clean installation and an upgrade from the evidence branch's `V29` history are covered by integration tests.
+Existing account IDs, password hashes, games, and discoveries are preserved.
+
+The separate visitor-auth branch used `V27__add_guest_accounts_and_password_resets.sql`. No database with
+that applied history was observed locally. A database that already applied that alternative `V27` is
+not a supported in-place upgrade for this baseline: inspect and arrange a separate data-preserving
+conversion before deployment. Do not rename applied migrations, edit Flyway history, or run
+`flyway repair` to suppress the mismatch. Historical migrations in this baseline must remain unchanged.
+
+Legacy published title/description snapshots use the values currently available on their story record;
+earlier historical values cannot be reconstructed if they were already overwritten.
 
 Game creation requires a client-generated UUID in `clientRequestId`, and commands require one in
 `commandId`. Retrying the same creation or command ID with the same payload replays current server
@@ -148,7 +181,7 @@ Precise timeline entries and earlier date-based events share the normalized `eve
 
 ## Login and ownership
 
-Players and creators share the `users` table. Every account can play; `creator_activated` controls access to creator endpoints. Passwords are BCrypt hashes and login returns a revocable opaque token whose SHA-256 hash is stored in `auth_sessions`.
+Guests, players, and creators share the `users` table. Every identity can play; `creator_activated` controls access to creator endpoints. Login sets a revocable opaque `HttpOnly` cookie whose SHA-256 hash is stored in `auth_sessions`. CSRF tokens protect state-changing browser requests.
 
 Set `SYSTEM_TESTING_PASSWORD` before starting the backend. Flyway assigns the two bundled sample stories and any legacy unowned stories to `system.testing@detective.local`; the configured password activates that creator login. New stories automatically store the authenticated creator in `stories.created_by_user_id`, and new game sessions store the authenticated player in `game_sessions.player_user_id`.
 

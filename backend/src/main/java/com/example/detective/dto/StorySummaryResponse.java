@@ -7,6 +7,14 @@ public record StorySummaryResponse(
         String slug,
         int number,
         String code,
-        String title
+        String title,
+        String description,
+        String locationLabel,
+        String victimName,
+        String incidentLocation,
+        String incidentWindow,
+        int characterCount,
+        int totalEvidence,
+        int initialEvidenceCount
 ) {
 }

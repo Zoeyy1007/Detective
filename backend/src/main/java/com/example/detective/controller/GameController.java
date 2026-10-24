@@ -4,7 +4,9 @@ import com.example.detective.dto.CreateGameRequest;
 import com.example.detective.dto.DiscoveredEvidenceResponse;
 import com.example.detective.dto.GameCommandRequest;
 import com.example.detective.dto.GameStateResponse;
+import com.example.detective.dto.StoryDetailResponse;
 import com.example.detective.service.GameSessionService;
+import com.example.detective.service.StoryService;
 import com.example.detective.security.AuthenticatedUser;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -23,9 +25,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/games")
 public class GameController {
     private final GameSessionService gameSessionService;
+    private final StoryService storyService;
 
-    public GameController(GameSessionService gameSessionService) {
+    public GameController(GameSessionService gameSessionService, StoryService storyService) {
         this.gameSessionService = gameSessionService;
+        this.storyService = storyService;
     }
 
     @PostMapping
@@ -37,11 +41,23 @@ public class GameController {
         return gameSessionService.createGame(request, user.id());
     }
 
+    @GetMapping
+    public List<GameStateResponse> listGames(@AuthenticationPrincipal AuthenticatedUser user) {
+        return gameSessionService.listGames(user.id());
+    }
+
     @GetMapping("/{gameId}")
     public GameStateResponse getGame(
             @AuthenticationPrincipal AuthenticatedUser user, @PathVariable UUID gameId
     ) {
         return gameSessionService.getGame(gameId, user.id());
+    }
+
+    @GetMapping("/{gameId}/story")
+    public StoryDetailResponse getGameStory(
+            @AuthenticationPrincipal AuthenticatedUser user, @PathVariable UUID gameId
+    ) {
+        return storyService.getGameStory(gameId, user.id());
     }
 
     @PostMapping("/{gameId}/commands")

@@ -6,11 +6,10 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "prepare:case": "node scripts/generate-case-data.mjs",
     "dev": "vinext dev",
     "build": "vinext build",
     "start": "vinext start",
-    "test": "npm run build && node --test tests/rendered-html.test.mjs",
+    "test": "npm run build && node --test tests/*.test.mjs",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "metrics:compare": "node scripts/compare-metrics.mjs",
     "db:generate": "drizzle-kit generate"

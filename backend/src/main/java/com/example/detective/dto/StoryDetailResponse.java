@@ -9,14 +9,17 @@ public record StoryDetailResponse(
         int number,
         String code,
         String title,
+        String description,
+        UUID versionId,
         int version,
+        String introMarkdown,
         String dateline,
         String locationLabel,
         String victimName,
         String incidentLocation,
         String incidentWindow,
+        String initialCharacterKey,
         List<CharacterSummaryResponse> characters,
-        List<EvidenceSummaryResponse> evidence,
-        long ruleCount
+        int totalEvidence
 ) {
 }

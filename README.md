@@ -51,9 +51,13 @@ npm run dev
 
 The backend defaults to `http://localhost:8080`. Set the Java-only `OPENAI_API_KEY` (or `LLM_API_KEY`) to enable live model replies. Without a key, authored demo replies keep local development usable.
 
-The player login and account-registration page is at `http://localhost:3000`; the creator login is at `http://localhost:3001`. For the migrated development data, use `system.testing@detective.local` with the password supplied through `SYSTEM_TESTING_PASSWORD`. Passwords are never stored in PostgreSQL—only BCrypt hashes are persisted. New registrations create player accounts; creator access must be activated separately.
+The player application is at `http://localhost:3000`; visitors can play immediately using a cookie-backed guest identity. Registration upgrades that identity in place and preserves its games. The creator login is at `http://localhost:3001`. For the migrated development data, use `system.testing@detective.local` with the password supplied through `SYSTEM_TESTING_PASSWORD`. Existing BCrypt hashes remain valid, while new passwords use Argon2id. Creator access must be activated separately.
 
-Players and creators use one `users` table. Every account may play, while `creator_activated` controls access to the workshop. Stories require `created_by_user_id`, game sessions require `player_user_id`, and revocable login tokens are represented by hashes in `auth_sessions`.
+The player library loads published cases from the backend without a frontend rebuild. Resumed games use their original published story version, and the browser receives evidence metadata and content only for discovered files.
+
+Password-reset mail is disabled by default. For local email testing, start the bundled Mailpit service and set `AUTH_EMAIL_ENABLED=true`; captured messages appear at `http://localhost:8025`. Set `AUTH_COOKIE_SECURE=true` when serving the application over HTTPS.
+
+Guests, players, and creators use one `users` table. Every identity may play, while `creator_activated` controls access to the workshop. Stories require `created_by_user_id`, game sessions require `player_user_id`, and revocable login tokens are represented by hashes in `auth_sessions`. Browser authentication uses HttpOnly cookies with CSRF protection.
 
 ## Validate
 

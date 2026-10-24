@@ -21,22 +21,20 @@ test("server-renders the authenticated application shell", async () => {
   const caseResponse = await app.fetch(new Request("http://localhost/case?story=the-silent-return", { headers: { accept: "text/html" } }), env, context);
   assert.equal(caseResponse.status, 200);
   const caseHtml = await caseResponse.text();
-  assert.match(caseHtml, /THE SILENT RETURN/);
-  assert.match(caseHtml, /FOUND EVIDENCE/);
-  assert.match(caseHtml, /Case Assistant/);
+  assert.match(caseHtml, /Opening the case terminal/);
+  assert.doesNotMatch(caseHtml, /THE SILENT RETURN|SECRET locked title/);
   assert.doesNotMatch(`${html}${caseHtml}`, /codex-preview|SkeletonPreview|react-loading-skeleton/);
 });
 
 test("keeps source story packages isolated while exposing only client-safe metadata", async () => {
-  const [general, storyOneFacts, storyTwoFacts, storyOneManifestText, storyTwoManifestText, casePage, generator, generatedStoryData] = await Promise.all([
+  const [general, storyOneFacts, storyTwoFacts, storyOneManifestText, storyTwoManifestText, casePage, gameData] = await Promise.all([
     readFile(new URL("../../../backend/src/main/resources/story-packages/agents/GAME_INSTRUCTIONS.md", import.meta.url), "utf8"),
     readFile(new URL("../../../backend/src/main/resources/story-packages/stories/the_silent_return/PUBLIC_FACTS.md", import.meta.url), "utf8"),
     readFile(new URL("../../../backend/src/main/resources/story-packages/stories/the_meridian_echo/PUBLIC_FACTS.md", import.meta.url), "utf8"),
     readFile(new URL("../../../backend/src/main/resources/story-packages/stories/the_silent_return/manifest.json", import.meta.url), "utf8"),
     readFile(new URL("../../../backend/src/main/resources/story-packages/stories/the_meridian_echo/manifest.json", import.meta.url), "utf8"),
     readFile(new URL("../app/case/page.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../scripts/generate-case-data.mjs", import.meta.url), "utf8"),
-    readFile(new URL("../lib/generated-story-data.ts", import.meta.url), "utf8"),
+    readFile(new URL("../lib/game-data.ts", import.meta.url), "utf8"),
   ]);
   const storyOne = JSON.parse(storyOneManifestText);
   const storyTwo = JSON.parse(storyTwoManifestText);
@@ -51,10 +49,9 @@ test("keeps source story packages isolated while exposing only client-safe metad
   assert.doesNotMatch(general, /Greywick|Mia Calder|Pelagos|Mara Ellison|Tessa Ward|Celia Voss/);
   assert.match(storyOneFacts, /NC 4BG-118/);
   assert.match(storyTwoFacts, /6 minutes 40 seconds fast/);
-  assert.doesNotMatch(generatedStoryData, /culpritRoleId|confessionVerbs|demoReply|promptMarkdown/);
-  assert.doesNotMatch(generator, /GAME_INSTRUCTIONS|generated-agent-prompts|generated-story-secrets|generated-evidence-content/);
+  assert.doesNotMatch(gameData, /culpritRoleId|confessionVerbs|demoReply|promptMarkdown|generated-story-data|keywords|roleUnlock/);
   assert.match(casePage, /getConversations/);
-  assert.match(casePage, /importConversations/);
+  assert.match(casePage, /loadPlayableCase/);
 });
 
 test("delegates game state, chat, prompt construction, and conversation memory to Java", async () => {
@@ -75,10 +72,14 @@ test("delegates game state, chat, prompt construction, and conversation memory t
   assert.match(gameApi, /clientTurnId/);
   assert.match(gameApi, /\/api\/auth\/register/);
   assert.match(loginPage, /Create an account/);
+  assert.match(gameApi, /\/api\/auth\/visitor/);
+  assert.match(gameApi, /credentials: "include"/);
+  assert.match(gameApi, /X-XSRF-TOKEN/);
+  assert.match(gameApi, /request<GameState\[]>\("\/api\/games"\)/);
   assert.match(casePage, /pendingTurn/);
   assert.match(casePage, /getDialogueTurnStatus/);
-  assert.match(casePage, /Authorization: `Bearer \$\{token\}`/);
-  assert.match(chatRoute, /request\.headers\.get\("authorization"\)/);
+  assert.doesNotMatch(gameApi, /localStorage\.setItem\(tokenKey/);
+  assert.match(chatRoute, /request\.headers\.get\("cookie"\)/);
   assert.match(chatRoute, /shouldCompact: result\.shouldCompact/);
   assert.doesNotMatch(gameApi, /clientTurnId\?: string/);
   assert.doesNotMatch(`${casePage}${chatRoute}${envExample}`, /OPENAI_API_KEY|LLM_API_KEY|generated-agent-prompts|promptMarkdown/);
