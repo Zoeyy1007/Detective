@@ -45,7 +45,6 @@ public class CreatorDocumentValidator {
             List<TimelineInput> timeline,
             List<EventInput> events,
             List<RelationshipInput> relationships,
-            List<StateInput> states,
             List<RuleInput> rules,
             boolean publishing
     ) {
@@ -55,7 +54,6 @@ public class CreatorDocumentValidator {
         List<String> combinedEventKeys = new ArrayList<>(timeline.stream().map(TimelineInput::key).toList());
         combinedEventKeys.addAll(events.stream().map(EventInput::key).toList());
         Set<String> eventKeys = uniqueKeys(combinedEventKeys, "event");
-        Set<String> stateKeys = uniqueKeys(states.stream().map(StateInput::key).toList(), "game state");
         uniqueKeys(rules.stream().map(RuleInput::key).toList(), "rule");
         long victimCount = characters.stream()
                 .filter(item -> "VICTIM".equals(normalizedCharacterType(item.type())))
@@ -177,43 +175,6 @@ public class CreatorDocumentValidator {
                 }
             }
         });
-        Set<Integer> stateNumbers = new HashSet<>();
-        List<StateInput> roots = states.stream().filter(item -> text(item.parentKey()).isBlank()).toList();
-        if (roots.size() != 1) throw invalid("The game-state tree must contain exactly one beginning state.");
-        StateInput root = roots.getFirst();
-        if (root.stateNumber() != 1) throw invalid("The beginning state must be state 1.");
-        if (!text(root.eventKey()).isBlank()) throw invalid("The beginning state cannot have an unlock condition.");
-        Map<String, List<String>> childrenByParent = new LinkedHashMap<>();
-        Set<String> parentEventPairs = new HashSet<>();
-        states.forEach(item -> {
-            if (item.stateNumber() < 1 || !stateNumbers.add(item.stateNumber())) {
-                throw invalid("Game-state numbers must be unique positive numbers.");
-            }
-            requireReferences(item.willUnlockEvidenceKeys(), evidenceKeys, "state " + item.stateNumber() + " evidence");
-            String parentKey = text(item.parentKey());
-            if (parentKey.isBlank()) return;
-            if (!stateKeys.contains(parentKey)) {
-                throw invalid("State " + item.stateNumber() + " references unknown parent " + parentKey);
-            }
-            if (parentKey.equals(item.key())) throw invalid("A game state cannot be its own parent.");
-            String eventKey = required(item.eventKey(), "State " + item.stateNumber() + " unlock event");
-            if (!eventKeys.contains(eventKey)) {
-                throw invalid("State " + item.stateNumber() + " references unknown event " + eventKey);
-            }
-            if (!parentEventPairs.add(parentKey + "\u0000" + eventKey)) {
-                throw invalid("A parent state cannot use the same timeline event for two child states.");
-            }
-            if (item.childOrder() < 0) throw invalid("Game-state child order cannot be negative.");
-            childrenByParent.computeIfAbsent(parentKey, ignored -> new ArrayList<>()).add(item.key());
-        });
-        childrenByParent.forEach((parent, children) -> {
-            if (children.size() > 10) throw invalid("Game state " + parent + " cannot have more than 10 children.");
-        });
-        Set<String> visitedStates = new HashSet<>();
-        visitStateTree(root.key(), childrenByParent, visitedStates);
-        if (visitedStates.size() != states.size()) {
-            throw invalid("Every game state must be reachable from the beginning state without a cycle.");
-        }
         rules.forEach(rule -> {
             required(rule.name(), "Rule name");
             if (rule.condition() == null || !conditionEvaluator.isSupported(rule.condition())) {
@@ -291,17 +252,6 @@ public class CreatorDocumentValidator {
                 ? new FactInput("fact-" + UUID.randomUUID(), item.title(), item.description(),
                         item.publiclyKnown(), item.relatedCharacterKeys())
                 : item).toList();
-    }
-
-    List<StateInput> ensureRootState(List<StateInput> states) {
-        return states.isEmpty() ? List.of(new StateInput("state-1", 1, null, null, 0, List.of())) : states;
-    }
-
-    private void visitStateTree(String stateKey, Map<String, List<String>> childrenByParent, Set<String> visited) {
-        if (!visited.add(stateKey)) return;
-        for (String childKey : childrenByParent.getOrDefault(stateKey, List.of())) {
-            visitStateTree(childKey, childrenByParent, visited);
-        }
     }
 
     String normalizedCharacterType(String value) {

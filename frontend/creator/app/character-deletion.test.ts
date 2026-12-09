@@ -22,7 +22,7 @@ const story = (): StoryDocument => ({
       revealableFactKeys: [], factRevealConditions: {}, priorStatementEvidenceKey: null },
   ],
   facts: [{ key: 'fact-1', title: 'Fact', description: null, publiclyKnown: true, relatedCharacterKeys: ['person-1'] }],
-  evidence: [], events: [], states: [], rules: [],
+  evidence: [], events: [], rules: [],
   timeline: [{ id: 'timeline-1', key: 'timeline-1', title: 'Shared trip', description: '', locationLabel: '',
     occurredAt: '2026-01-01T10:00:00Z', endAt: '2026-01-01T11:00:00Z', displayTime: '', sortOrder: 0,
     characterKeys: ['person-1', 'person-2'], publiclyKnown: false,

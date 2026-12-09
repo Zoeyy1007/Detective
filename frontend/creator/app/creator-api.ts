@@ -48,10 +48,6 @@ export type RelationshipDocument = {
   relatedFactKeys: string[];
   relatedEvents: RelationshipEventDocument[];
 };
-export type StateDocument = {
-  id?: string; key: string; stateNumber: number; parentKey: string | null;
-  eventKey: string | null; childOrder: number; willUnlockEvidenceKeys: string[];
-};
 export type ActionDocument = {
   id?: string; actionOrder: number; actionType: string; targetType: string;
   targetKey: string; configuration: Record<string, unknown>;
@@ -64,7 +60,7 @@ export type StoryDocument = {
   id: string; title: string; description: string; sample: boolean; owned: boolean;
   version: VersionDocument; characters: CharacterDocument[]; facts: FactDocument[];
   evidence: EvidenceDocument[]; timeline: TimelineDocument[]; events: EventDocument[];
-  relationships: RelationshipDocument[]; states: StateDocument[]; rules: RuleDocument[];
+  relationships: RelationshipDocument[]; rules: RuleDocument[];
 };
 
 const baseUrl = (process.env.NEXT_PUBLIC_BACKEND_API_URL || 'http://localhost:8080').replace(/\/+$/, '');
@@ -150,7 +146,7 @@ export const creatorApi = {
     body: JSON.stringify({
       title: story.title, description: story.description, version: story.version, characters: story.characters,
       facts: story.facts, evidence: story.evidence, timeline: story.timeline, events: story.events,
-      relationships: story.relationships, states: story.states, rules: story.rules,
+      relationships: story.relationships, rules: story.rules,
     }),
   }),
   draft: (id: string) => request<StoryDocument>(`/api/creator/stories/${id}/drafts`, { method: 'POST' }),

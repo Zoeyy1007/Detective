@@ -10,9 +10,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Builds the runtime condition-evaluation view of one player's current game session.
- * This is separate from the creator-authored {@code GameStateDefinition} tree: it does not
- * construct, order, or navigate story states, and only collects session facts, evidence,
- * and events needed by rules and dialogue disclosure conditions.
+ * Collects session facts, evidence, and events needed by rules and dialogue disclosure
+ * conditions. Global flags remain in the session state map.
  */
 @Component
 public class GameStateSnapshotFactory {

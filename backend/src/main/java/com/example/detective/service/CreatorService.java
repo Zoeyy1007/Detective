@@ -66,7 +66,6 @@ public class CreatorService {
         String code = "STORY-" + internalKey.toString().substring(0, 12).toUpperCase(Locale.ROOT);
         Story story = storyRepository.save(new Story(slug, 0, code, title, null, creator));
         StoryVersion version = versionRepository.save(new StoryVersion(story, 1));
-        contentWriter.initializeVersion(version);
         return toDocument(story, version, creatorId);
     }
 
@@ -114,10 +113,9 @@ public class CreatorService {
         }
         validator.rejectNullEntries(request.relationships(), "Relationships");
         List<RelationshipInput> relationships = request.relationships();
-        List<StateInput> states = validator.ensureRootState(validator.safe(request.states()));
         List<RuleInput> rules = validator.safe(request.rules());
         validator.validateDocument(
-                version, characters, facts, evidence, timeline, events, relationships, states, rules, false
+                version, characters, facts, evidence, timeline, events, relationships, rules, false
         );
         story.updateCreatorMetadata(title, request.description());
         draft.update(
@@ -127,7 +125,7 @@ public class CreatorService {
                 version.incidentWindow(), validator.parseDate(version.timelineStartDate())
         );
         contentWriter.replaceContent(
-                draft, characters, facts, evidence, timeline, events, relationships, states, rules
+                draft, characters, facts, evidence, timeline, events, relationships, rules
         );
         return toDocument(story, draft, creatorId);
     }
@@ -147,7 +145,6 @@ public class CreatorService {
                 document.timeline().stream().map(documentReader::toInput).toList(),
                 document.events().stream().map(documentReader::toInput).toList(),
                 document.relationships().stream().map(documentReader::toInput).toList(),
-                document.states().stream().map(documentReader::toInput).toList(),
                 document.rules().stream().map(documentReader::toInput).toList(),
                 true
         );
@@ -168,7 +165,6 @@ public class CreatorService {
                 document.timeline().stream().map(documentReader::toInput).toList(),
                 document.events().stream().map(documentReader::toInput).toList(),
                 document.relationships().stream().map(documentReader::toInput).toList(),
-                document.states().stream().map(documentReader::toInput).toList(),
                 document.rules().stream().map(documentReader::toInput).toList()
         );
     }

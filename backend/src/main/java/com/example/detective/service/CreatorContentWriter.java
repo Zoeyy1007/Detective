@@ -9,8 +9,6 @@ import com.example.detective.model.Evidence;
 import com.example.detective.model.EvidenceFact;
 import com.example.detective.model.EventCharacterKnowledge;
 import com.example.detective.model.Fact;
-import com.example.detective.model.GameStateDefinition;
-import com.example.detective.model.GameStateTransition;
 import com.example.detective.model.RelationshipEventLink;
 import com.example.detective.model.RelationshipFactLink;
 import com.example.detective.model.RuleAction;
@@ -24,8 +22,6 @@ import com.example.detective.repository.EvidenceFactRepository;
 import com.example.detective.repository.EvidenceRepository;
 import com.example.detective.repository.EventCharacterKnowledgeRepository;
 import com.example.detective.repository.FactRepository;
-import com.example.detective.repository.GameStateRepository;
-import com.example.detective.repository.GameStateTransitionRepository;
 import com.example.detective.repository.RelationshipEventLinkRepository;
 import com.example.detective.repository.RelationshipFactLinkRepository;
 import com.example.detective.repository.RuleActionRepository;
@@ -50,8 +46,6 @@ public class CreatorContentWriter {
     private final EvidenceRepository evidenceRepository;
     private final StoryEventRepository eventRepository;
     private final EventCharacterKnowledgeRepository eventKnowledgeRepository;
-    private final GameStateRepository gameStateRepository;
-    private final GameStateTransitionRepository gameStateTransitionRepository;
     private final CharacterFactRepository characterFactRepository;
     private final CharacterRelationshipRepository relationshipRepository;
     private final RelationshipEventLinkRepository relationshipEventRepository;
@@ -67,8 +61,6 @@ public class CreatorContentWriter {
             EvidenceRepository evidenceRepository,
             StoryEventRepository eventRepository,
             EventCharacterKnowledgeRepository eventKnowledgeRepository,
-            GameStateRepository gameStateRepository,
-            GameStateTransitionRepository gameStateTransitionRepository,
             CharacterFactRepository characterFactRepository,
             CharacterRelationshipRepository relationshipRepository,
             RelationshipEventLinkRepository relationshipEventRepository,
@@ -83,8 +75,6 @@ public class CreatorContentWriter {
         this.evidenceRepository = evidenceRepository;
         this.eventRepository = eventRepository;
         this.eventKnowledgeRepository = eventKnowledgeRepository;
-        this.gameStateRepository = gameStateRepository;
-        this.gameStateTransitionRepository = gameStateTransitionRepository;
         this.characterFactRepository = characterFactRepository;
         this.relationshipRepository = relationshipRepository;
         this.relationshipEventRepository = relationshipEventRepository;
@@ -93,10 +83,6 @@ public class CreatorContentWriter {
         this.ruleRepository = ruleRepository;
         this.ruleActionRepository = ruleActionRepository;
         this.validator = validator;
-    }
-
-    void initializeVersion(StoryVersion version) {
-        gameStateRepository.save(new GameStateDefinition(version, "state-1", 1));
     }
 
     void completeRelationshipMap(StoryVersion version) {
@@ -129,14 +115,11 @@ public class CreatorContentWriter {
             List<TimelineInput> timeline,
             List<EventInput> events,
             List<RelationshipInput> relationships,
-            List<StateInput> states,
             List<RuleInput> rules
     ) {
         UUID versionId = version.getId();
         ruleActionRepository.deleteAllByRule_StoryVersion_Id(versionId);
         ruleRepository.deleteAllByStoryVersion_Id(versionId);
-        gameStateTransitionRepository.deleteAllByStoryVersion_Id(versionId);
-        gameStateRepository.deleteAllByStoryVersion_Id(versionId);
         characterFactRepository.deleteAllByCharacter_StoryVersion_Id(versionId);
         relationshipFactRepository.deleteAllByRelationship_StoryVersion_Id(versionId);
         relationshipEventRepository.deleteAllByRelationship_StoryVersion_Id(versionId);
@@ -149,8 +132,6 @@ public class CreatorContentWriter {
         factRepository.deleteAllByStoryVersion_Id(versionId);
         ruleActionRepository.flush();
         ruleRepository.flush();
-        gameStateTransitionRepository.flush();
-        gameStateRepository.flush();
         eventKnowledgeRepository.flush();
         relationshipFactRepository.flush();
         relationshipEventRepository.flush();
@@ -261,22 +242,6 @@ public class CreatorContentWriter {
             for (RelationshipEventInput link : validator.safe(input.relatedEvents())) {
                 relationshipEventRepository.save(new RelationshipEventLink(
                         relationship, eventsByKey.get(link.eventKey()), validator.blankToNull(link.interpretation())
-                ));
-            }
-        }
-        Map<String, GameStateDefinition> statesByKey = states.stream()
-                .map(input -> gameStateRepository.save(new GameStateDefinition(
-                        version, validator.required(input.key(), "Game state key"), input.stateNumber()
-                ))).collect(Collectors.toMap(GameStateDefinition::getKey, Function.identity()));
-        for (StateInput input : states) {
-            GameStateDefinition state = statesByKey.get(input.key());
-            state.setUnlockedEvidence(validator.safe(input.willUnlockEvidenceKeys()).stream()
-                    .map(evidenceByKey::get).collect(Collectors.toCollection(java.util.LinkedHashSet::new)));
-            gameStateRepository.save(state);
-            if (!validator.text(input.parentKey()).isBlank()) {
-                gameStateTransitionRepository.save(new GameStateTransition(
-                        version, statesByKey.get(input.parentKey()), state, eventsByKey.get(input.eventKey()),
-                        input.childOrder()
                 ));
             }
         }
